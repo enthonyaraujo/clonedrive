@@ -290,3 +290,23 @@ fn perf10_recovers_100_interrupted_active_jobs_well_under_3_seconds() {
     assert_eq!(first.transferred_bytes, 2 * 1024 * 1024);
     assert!(first.resumable_session_uri.is_some());
 }
+
+#[test]
+fn queue_prefers_short_downloads_without_starving_older_jobs_or_bypassing_priority() {
+    let tmp = TempDir::new().unwrap();
+    let mut db = AccountStateDb::open(&tmp.path().join("priority.sqlite")).unwrap();
+    for (id, size, created, priority) in [
+        ("large", 9_000_000, 91, TransferPriority::MirrorSync),
+        ("small", 1024, 92, TransferPriority::MirrorSync),
+        ("older", 9_000_000, 60, TransferPriority::MirrorSync),
+        ("manual", 9_000_000, 99, TransferPriority::Interactive),
+    ] {
+        let mut job =
+            new_download_job(id, id, size, None, None, None, None, false, false, priority);
+        job.created_at = created;
+        db.insert_transfer_job(&job).unwrap();
+    }
+    for id in ["manual", "older", "small", "large"] {
+        assert_eq!(db.claim_next_queued_job(100).unwrap().unwrap().file_id, id);
+    }
+}

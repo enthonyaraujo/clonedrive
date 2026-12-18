@@ -2,6 +2,7 @@ use crate::bandwidth::BandwidthLimiter;
 use crate::checksum::{ChecksumExpectation, ComputedChecksums};
 use crate::error::{TransferError, is_enospc};
 use crate::network::NetworkMonitor;
+use crate::pipeline::{Pipeline, Pressure};
 use crate::queue::{UPLOAD_CHUNK_ALIGNMENT_BYTES, align_chunk_size};
 use crate::staging::{AtomicStagingWriter, LocalVersion, local_version};
 use clonedrive_core::{AccountId, JobId};
@@ -47,8 +48,8 @@ pub struct TransferEngineConfig {
 impl Default for TransferEngineConfig {
     fn default() -> Self {
         Self {
-            global_concurrency: 4,
-            per_account_concurrency: 3,
+            global_concurrency: 8,
+            per_account_concurrency: 8,
             upload_limit_kib_s: 0,
             download_limit_kib_s: 0,
         }
@@ -70,6 +71,7 @@ pub struct AccountTransferContext {
 #[derive(Debug)]
 pub struct TransferEngine {
     global_semaphore: Arc<Semaphore>,
+    pressure: Pressure,
     per_account_concurrency: usize,
     upload_limiter: Arc<BandwidthLimiter>,
     download_limiter: Arc<BandwidthLimiter>,
@@ -87,6 +89,7 @@ impl TransferEngine {
         let (progress_tx, _) = broadcast::channel(512);
         Self {
             global_semaphore: Arc::new(Semaphore::new(config.global_concurrency.max(1))),
+            pressure: Pressure::default(),
             per_account_concurrency: config.per_account_concurrency.max(1),
             upload_limiter: Arc::new(BandwidthLimiter::new(config.upload_limit_kib_s)),
             download_limiter: Arc::new(BandwidthLimiter::new(config.download_limit_kib_s)),
@@ -101,6 +104,19 @@ impl TransferEngine {
     /// Creates an isolated per-account concurrency semaphore sized to `per_account_concurrency`.
     pub fn new_account_semaphore(&self) -> Arc<Semaphore> {
         Arc::new(Semaphore::new(self.per_account_concurrency))
+    }
+
+    /// Limit the number of jobs claimed ahead of execution. If every slot is
+    /// busy elsewhere, leave one waiter to ensure the queue wakes up.
+    pub fn download_slots(&self, ctx: &AccountTransferContext, active: usize) -> usize {
+        if ctx.pacer.rate_limit_streak() > 0 || self.pressure.busy() {
+            return usize::from(active == 0);
+        }
+        ctx.account_semaphore
+            .available_permits()
+            .min(self.global_semaphore.available_permits())
+            .min(self.per_account_concurrency.min(8).saturating_sub(active))
+            .max(usize::from(active == 0))
     }
 
     /// Subscribes to live [`TransferProgressEvent`] updates.
@@ -162,6 +178,13 @@ impl TransferEngine {
         false
     }
 
+    /// A resumed job must wait for its previous writer to release the staging file.
+    pub fn is_running(&self, job_id: JobId) -> bool {
+        self.active_cancels
+            .lock()
+            .is_ok_and(|jobs| jobs.contains_key(&job_id))
+    }
+
     /// Signals graceful shutdown to every active transfer worker.
     pub fn shutdown(&self) {
         self.shutdown.cancel();
@@ -214,10 +237,22 @@ impl TransferEngine {
             guard.insert(job.job_id, cancel.clone());
         }
 
+        // Pause/cancel can arrive after the claim but before token registration.
+        if job.state == TransferJobState::Active
+            && ctx
+                .state_db
+                .lock()
+                .ok()
+                .and_then(|db| db.get_transfer_job(job.job_id).ok().flatten())
+                .is_some_and(|current| current.state != TransferJobState::Active)
+        {
+            self.remove_cancel_token(job.job_id);
+            return Err(TransferError::Cancelled);
+        }
         let _global_permit = tokio::select! {
             () = cancel.cancelled() => {
                 self.remove_cancel_token(job.job_id);
-                Self::mark_cancelled_unless_paused(ctx, job.job_id, job.attempt_count);
+                Self::mark_cancelled_unless_paused(ctx, &job, job.attempt_count);
                 return Err(TransferError::Cancelled);
             }
             p = self.global_semaphore.clone().acquire_owned() => {
@@ -227,7 +262,7 @@ impl TransferEngine {
         let _acct_permit = tokio::select! {
             () = cancel.cancelled() => {
                 self.remove_cancel_token(job.job_id);
-                Self::mark_cancelled_unless_paused(ctx, job.job_id, job.attempt_count);
+                Self::mark_cancelled_unless_paused(ctx, &job, job.attempt_count);
                 return Err(TransferError::Cancelled);
             }
             p = ctx.account_semaphore.clone().acquire_owned() => {
@@ -247,7 +282,7 @@ impl TransferEngine {
         };
 
         if matches!(result, Err(TransferError::Cancelled)) {
-            Self::mark_cancelled_unless_paused(ctx, job.job_id, job.attempt_count);
+            Self::mark_cancelled_unless_paused(ctx, &job, job.attempt_count);
         }
 
         if let Err(ref error) = result
@@ -358,7 +393,7 @@ impl TransferEngine {
 
         loop {
             if cancel.is_cancelled() {
-                Self::mark_cancelled_unless_paused(ctx, job.job_id, attempt);
+                Self::mark_cancelled_unless_paused(ctx, job, attempt);
                 self.emit_progress(
                     ctx.account_id,
                     job,
@@ -708,7 +743,7 @@ impl TransferEngine {
         };
 
         let mut offset = writer.current_offset();
-        let mut parallel = !job.is_workspace_doc
+        let parallel = !job.is_workspace_doc
             && job.expected_sha256.as_ref().is_some_and(|v| v.len() == 64)
             && job.total_bytes >= 16 * 1024 * 1024;
         if offset > 0
@@ -737,6 +772,7 @@ impl TransferEngine {
                 "target changed while waiting for download".into(),
             ));
         }
+        let mut pipeline = parallel.then(|| Pipeline::new(offset, job.total_bytes));
         let mut total_bytes = job.total_bytes;
         let mut attempt: u32 = job.attempt_count;
         let mut last_tick = Instant::now();
@@ -759,7 +795,7 @@ impl TransferEngine {
                 if let Ok(mut db) = ctx.state_db.lock() {
                     let _ = writer.abort(&mut db, true);
                 }
-                Self::mark_cancelled_unless_paused(ctx, job.job_id, attempt);
+                Self::mark_cancelled_unless_paused(ctx, job, attempt);
                 self.emit_progress(
                     ctx.account_id,
                     job,
@@ -795,10 +831,9 @@ impl TransferEngine {
                 break;
             }
 
-            let started = Instant::now();
             let requested = tokio::select! {
                 () = cancel.cancelled() => continue,
-                result = self.download_window(ctx, job, offset, total_bytes, parallel) => result,
+                result = self.download_window(ctx, job, offset, total_bytes, &mut pipeline) => result,
             };
             let (mut response, mut segments) = match requested {
                 Ok(window) => {
@@ -819,7 +854,7 @@ impl TransferEngine {
                     return Err(TransferError::AbuseConsentRequired { file_id });
                 }
                 Err(err) => {
-                    parallel = false;
+                    pipeline = None;
                     let decision = ctx.pacer.record_failure(&err, attempt, false).await;
                     if let RetryDecision::RetryAfter(delay) = decision {
                         attempt += 1;
@@ -893,7 +928,27 @@ impl TransferEngine {
                         {
                             continue;
                         }
-                        if let Err(err) = writer.write_chunk(&chunk) {
+                        let write_started = Instant::now();
+                        let chunk_len = chunk.len() as u64;
+                        let written = if segmented {
+                            // Allow socket tasks to progress while the disk and both digests consume this block.
+                            let (returned, result) = tokio::task::spawn_blocking(move || {
+                                let result = writer.write_chunk(&chunk);
+                                (writer, result)
+                            })
+                            .await
+                            .map_err(|_| {
+                                TransferError::InvalidConfig("staging worker stopped".into())
+                            })?;
+                            writer = returned;
+                            if let Some(p) = &mut pipeline {
+                                p.observe_write(write_started.elapsed());
+                            }
+                            result
+                        } else {
+                            writer.write_chunk(&chunk)
+                        };
+                        if let Err(err) = written {
                             if err.is_no_space() {
                                 if let Ok(mut db) = ctx.state_db.lock() {
                                     let _ = writer.abort(&mut db, false);
@@ -923,7 +978,6 @@ impl TransferEngine {
                             }
                             return Err(err);
                         }
-                        let chunk_len = chunk.len() as u64;
                         offset = writer.current_offset();
                         bytes_since_tick = bytes_since_tick.saturating_add(chunk_len);
                         if last_tick.elapsed() >= Duration::from_millis(100) {
@@ -958,8 +1012,6 @@ impl TransferEngine {
             }
 
             if segmented {
-                // Slow windows revert to streaming for smooth progress and lower request cost.
-                parallel = started.elapsed() < Duration::from_secs(4);
                 continue;
             }
             if interrupted_mid_stream || (total_bytes > 0 && offset < total_bytes) {
@@ -1067,35 +1119,22 @@ impl TransferEngine {
         job: &TransferJobRecord,
         offset: u64,
         total_bytes: u64,
-        parallel: bool,
-    ) -> Result<(Option<reqwest::Response>, std::vec::IntoIter<Vec<u8>>), DriveApiError> {
-        const BLOCK: u64 = 8 * 1024 * 1024;
-        let remaining = job.total_bytes.saturating_sub(offset);
-        if parallel
-            && remaining >= BLOCK * 2
-            && self.download_limit_kib_s() == 0
-            && ctx.pacer.rate_limit_streak() == 0
-            && let Ok(_global) = self.global_semaphore.try_acquire()
-            && let Ok(_account) = ctx.account_semaphore.try_acquire()
+        pipeline: &mut Option<Pipeline>,
+    ) -> Result<(Option<reqwest::Response>, std::option::IntoIter<Vec<u8>>), DriveApiError> {
+        if let Some(reader) = pipeline
+            && let Some(data) = reader
+                .read(
+                    ctx,
+                    job,
+                    &self.global_semaphore,
+                    &self.pressure,
+                    self.download_limit_kib_s() > 0,
+                )
+                .await?
         {
-            let fetch = |start| async move {
-                ctx.pacer.wait_turn().await;
-                ctx.drive
-                    .download_segment(
-                        &job.file_id,
-                        start,
-                        start + (BLOCK - 1),
-                        job.total_bytes,
-                        job.acknowledge_abuse,
-                    )
-                    .await
-            };
-            if let (Some(first), Some(second)) =
-                tokio::try_join!(fetch(offset), fetch(offset + BLOCK))?
-            {
-                return Ok((None, vec![first, second].into_iter()));
-            }
+            return Ok((None, Some(data).into_iter()));
         }
+        *pipeline = None;
         ctx.pacer.wait_turn().await;
         let response = ctx
             .drive
@@ -1117,7 +1156,7 @@ impl TransferEngine {
                 return Err(DriveApiError::Http("invalid resumed byte range".into()));
             }
         }
-        Ok((Some(response), Vec::new().into_iter()))
+        Ok((Some(response), None.into_iter()))
     }
 
     fn remove_cancel_token(&self, job_id: JobId) {
@@ -1126,13 +1165,18 @@ impl TransferEngine {
         }
     }
 
-    fn mark_cancelled_unless_paused(ctx: &AccountTransferContext, job_id: JobId, attempt: u32) {
+    fn mark_cancelled_unless_paused(
+        ctx: &AccountTransferContext,
+        job: &TransferJobRecord,
+        attempt: u32,
+    ) {
+        let job_id = job.job_id;
+        // Once a paused job is queued again, the former active worker no longer owns it.
         if let Ok(mut db) = ctx.state_db.lock()
             && let Ok(Some(current)) = db.get_transfer_job(job_id)
-            && matches!(
-                current.state,
-                TransferJobState::Active | TransferJobState::Queued
-            )
+            && (current.state == TransferJobState::Active
+                || (current.state == TransferJobState::Queued
+                    && job.state == TransferJobState::Queued))
         {
             let _ = db.mark_transfer_state(
                 job_id,

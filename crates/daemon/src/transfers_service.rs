@@ -7,7 +7,7 @@ use clonedrive_storage::{
     CacheEntryRecord, DEFAULT_SPARSE_BLOCK_SIZE, SparseHydrationMap, TransferDirection,
     TransferJobRecord, TransferJobState, TransferPriority, compute_file_sha256,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -644,6 +644,41 @@ impl TransfersService {
     ) -> zbus::Result<()>;
 }
 
+fn claim_available_job(
+    rt: &AccountRuntime,
+    engine: &clonedrive_transfer_engine::TransferEngine,
+    in_flight: &Mutex<HashMap<JobId, AccountId>>,
+    done_tx: &mpsc::UnboundedSender<AccountId>,
+) -> Option<TransferJobRecord> {
+    let account_id = rt.account_id;
+    let mut db = rt.state_db.lock().ok()?;
+    let mut jobs = in_flight.lock().ok()?;
+    let job = db.claim_next_queued_job(unix_now_secs()).ok()??;
+    // A fast resume can be queued while the previous writer is flushing.
+    // Restore the queue entry before releasing the DB lock. Scheduler jobs
+    // wake us on completion. Direct Files1 jobs need a deferred wakeup.
+    let owned = jobs.contains_key(&job.job_id);
+    if owned || engine.is_running(job.job_id) {
+        let _ = db.mark_transfer_state(
+            job.job_id,
+            TransferJobState::Queued,
+            None,
+            job.attempt_count,
+            None,
+        );
+        if !owned {
+            let wake = done_tx.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                let _ = wake.send(account_id);
+            });
+        }
+        return None;
+    }
+    jobs.insert(job.job_id, account_id);
+    Some(job)
+}
+
 fn spawn_transfer_scheduler(
     orchestrator: Arc<MultiAccountOrchestrator>,
     live_speeds: Arc<Mutex<HashMap<JobId, u64>>>,
@@ -651,7 +686,7 @@ fn spawn_transfer_scheduler(
     mut wake_rx: mpsc::UnboundedReceiver<AccountId>,
 ) {
     tokio::spawn(async move {
-        let in_flight: Arc<Mutex<HashSet<JobId>>> = Arc::new(Mutex::new(HashSet::new()));
+        let in_flight: Arc<Mutex<HashMap<JobId, AccountId>>> = Arc::default();
         let (done_tx, mut done_rx) = mpsc::unbounded_channel::<AccountId>();
 
         loop {
@@ -669,23 +704,16 @@ fn spawn_transfer_scheduler(
                 continue;
             }
 
-            // Claim up to available per-account permits so jobs execute concurrently.
-            let max_slots = rt.account_semaphore.available_permits().max(1);
+            // Count already claimed jobs too, including tasks that have not yet been polled.
+            let claimed_count = in_flight.lock().map_or(0, |jobs| {
+                jobs.values().filter(|&&owner| owner == account_id).count()
+            });
+            let max_slots = engine.download_slots(&rt.transfer_context(), claimed_count);
             for _ in 0..max_slots {
-                let claimed = {
-                    let Ok(mut db) = rt.state_db.lock() else {
-                        break;
-                    };
-                    db.claim_next_queued_job(unix_now_secs()).ok().flatten()
-                };
-                let Some(job) = claimed else {
+                let Some(job) = claim_available_job(&rt, &engine, &in_flight, &done_tx) else {
                     break;
                 };
                 let job_id = job.job_id;
-                let inserted = in_flight.lock().is_ok_and(|mut set| set.insert(job_id));
-                if !inserted {
-                    continue;
-                }
 
                 let engine_bg = Arc::clone(&engine);
                 let ctx = rt.transfer_context();

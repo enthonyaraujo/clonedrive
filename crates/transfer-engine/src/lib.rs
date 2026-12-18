@@ -7,6 +7,7 @@ pub mod checksum;
 pub mod engine;
 pub mod error;
 pub mod network;
+mod pipeline;
 pub mod queue;
 pub mod staging;
 

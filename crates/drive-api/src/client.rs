@@ -113,6 +113,9 @@ impl DriveClient {
         let mut builder = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(15))
+            .pool_max_idle_per_host(8)
+            .pool_idle_timeout(Duration::from_secs(90))
+            .http2_adaptive_window(true)
             .user_agent(format!("clonedrive/{}", clonedrive_core::VERSION));
         if force_http1 {
             builder = builder.http1_only();

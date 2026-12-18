@@ -86,8 +86,8 @@ pub struct TransferConfig {
 impl Default for TransferConfig {
     fn default() -> Self {
         Self {
-            global_concurrency: 4,
-            per_account_concurrency: 3,
+            global_concurrency: 8,
+            per_account_concurrency: 8,
             upload_chunk_size_bytes: 8 * 1024 * 1024,
             upload_limit_kib_s: 0,
             download_limit_kib_s: 0,

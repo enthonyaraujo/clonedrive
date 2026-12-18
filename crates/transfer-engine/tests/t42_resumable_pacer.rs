@@ -943,3 +943,84 @@ async fn editing_a_destination_during_download_preserves_local_content() {
     assert!(result.is_err());
     assert_eq!(fs::read(dest).unwrap(), b"edited");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancel_read_ahead_releases_slots_and_resume_only_consumes_verified_prefix() {
+    let server = FakeDriveServer::start().await;
+    let tmp = TempDir::new().unwrap();
+    let dest = tmp.path().join("large.bin");
+    let size = 36 * 1024 * 1024 + 37;
+    let mut data = vec![0_u8; size];
+    for (n, block) in data.chunks_mut(4 * 1024 * 1024).enumerate() {
+        block.fill(n as u8);
+    }
+    let (sha, md5) = hash_bytes(&data);
+    fs::write(&dest, b"previous contents").unwrap();
+    fs::write(
+        clonedrive_transfer_engine::default_part_path(&dest),
+        &data[..12345],
+    )
+    .unwrap();
+    server.with_state(|st| {
+        st.seed_file(
+            "large",
+            "large.bin",
+            "root",
+            "application/octet-stream",
+            data.clone(),
+            None,
+        );
+        st.faults.download_delay_ms = Some(300);
+    });
+    let (net, _controller) = NetworkMonitor::manual(NetworkState::Online);
+    let engine = TransferEngine::new(
+        TransferEngineConfig {
+            global_concurrency: 3,
+            per_account_concurrency: 4,
+            ..Default::default()
+        },
+        net,
+    );
+    let ctx = build_context(&server, &tmp, &engine, false);
+    let mut job = clonedrive_transfer_engine::new_download_job(
+        "large",
+        dest.to_string_lossy(),
+        size as u64,
+        Some(sha),
+        Some(md5),
+        None,
+        None,
+        false,
+        false,
+        TransferPriority::Interactive,
+    );
+    let id = job.job_id;
+    let interrupt = async {
+        tokio::time::timeout(Duration::from_secs(4), async {
+            while server.with_state(|st| st.media_range_requests.is_empty()) {
+                tokio::time::sleep(Duration::from_millis(3)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(engine.cancel_job(id));
+    };
+    let (result, ()) = tokio::join!(engine.download_now(&ctx, job.clone()), interrupt);
+    assert!(matches!(result, Err(TransferError::Cancelled)));
+    assert_eq!(fs::read(&dest).unwrap(), b"previous contents");
+    assert_eq!(ctx.account_semaphore.available_permits(), 4);
+    server.with_state(|st| {
+        assert!(st.media_range_requests.len() <= 3);
+        st.faults.download_delay_ms = Some(10);
+        st.media_range_requests.clear();
+    });
+    job.job_id = JobId::new();
+    engine.download_now(&ctx, job).await.unwrap();
+    assert_eq!(fs::read(&dest).unwrap(), data);
+    assert_eq!(ctx.account_semaphore.available_permits(), 4);
+    assert!(
+        server.with_state(|st| st.media_range_requests.iter().any(|(_, range)| range
+            .as_deref()
+            .is_some_and(|r| r.starts_with("bytes=12345-"))))
+    );
+}

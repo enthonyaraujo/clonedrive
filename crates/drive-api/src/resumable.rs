@@ -316,6 +316,7 @@ impl DriveClient {
             let mut req = self
                 .http
                 .get(validated_url.clone())
+                .header(reqwest::header::ACCEPT_ENCODING, "identity")
                 .header(AUTHORIZATION, format!("Bearer {}", token.expose_secret()));
             if let Some(end) = end {
                 req = req.header(RANGE, format!("bytes={start_offset}-{end}"));

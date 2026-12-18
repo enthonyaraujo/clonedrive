@@ -253,7 +253,11 @@ impl AccountStateDb {
                 SELECT {SELECT_JOB_COLS}
                 FROM transfer_jobs
                 WHERE state = 'queued' AND (next_retry_at IS NULL OR next_retry_at <= ?1)
-                ORDER BY priority DESC, created_at ASC, job_id ASC
+                ORDER BY priority DESC,
+                    CASE WHEN created_at <= ?1 - 30 THEN 0
+                         WHEN direction = 'download' AND total_bytes BETWEEN 1 AND 1048576 THEN 1
+                         ELSE 2 END,
+                    created_at ASC, job_id ASC
                 LIMIT 1
                 "
             );
