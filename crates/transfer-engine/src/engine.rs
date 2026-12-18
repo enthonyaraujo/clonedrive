@@ -216,10 +216,16 @@ impl TransferEngine {
         }
         let original = local_version(Path::new(&job.local_path))?;
         job.state = TransferJobState::Active;
-        ctx.state_db
-            .lock()
-            .map_err(|_| TransferError::InvalidConfig("state DB lock poisoned".into()))?
-            .insert_transfer_job(&job)?;
+        {
+            let mut db = ctx
+                .state_db
+                .lock()
+                .map_err(|_| TransferError::InvalidConfig("state DB lock poisoned".into()))?;
+            if db.open_download_at(&job.local_path)?.is_some() {
+                return Err(TransferError::DownloadPending);
+            }
+            db.insert_transfer_job(&job)?;
+        }
         self.run_job(ctx, job, Some(&original))
             .await?
             .1

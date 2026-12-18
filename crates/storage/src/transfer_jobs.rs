@@ -213,6 +213,21 @@ impl AccountStateDb {
         raw.map(parse_raw_job).transpose()
     }
 
+    /// Caller holds the account DB mutex through lookup and job insertion.
+    pub fn open_download_at(&self, path: &str) -> Result<Option<TransferJobRecord>, StorageError> {
+        let sql = format!(
+            "SELECT {SELECT_JOB_COLS} FROM transfer_jobs
+            WHERE state IN ('active', 'queued', 'paused') AND direction IN ('download','export')
+              AND local_path = ?1 LIMIT 1"
+        );
+        self.connection()
+            .prepare_cached(&sql)?
+            .query_row([path], map_raw_job)
+            .optional()?
+            .map(parse_raw_job)
+            .transpose()
+    }
+
     /// Lists transfer jobs, optionally filtered by state, ordered by priority DESC then creation ASC.
     pub fn list_transfer_jobs(
         &self,

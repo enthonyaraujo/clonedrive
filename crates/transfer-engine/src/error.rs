@@ -26,6 +26,9 @@ pub enum TransferError {
         quarantine_path: PathBuf,
     },
 
+    #[error("a queued, active or paused download already owns this destination")]
+    DownloadPending,
+
     #[error("transfer cancelled by user or shutdown")]
     Cancelled,
 

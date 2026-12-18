@@ -408,6 +408,17 @@ impl TransfersService {
                 .state_db
                 .lock()
                 .map_err(|_| fdo::Error::Failed("account state DB lock poisoned".to_owned()))?;
+            if let Some(owner) = db
+                .open_download_at(dest_path)
+                .map_err(|e| fdo::Error::Failed(e.to_string()))?
+            {
+                if owner.file_id == file_id {
+                    return Ok(record_to_dto(rt.account_id, &owner, 0));
+                }
+                return Err(fdo::Error::Failed(
+                    "download destination already in use".into(),
+                ));
+            }
             db.insert_transfer_job(&rec)
                 .map_err(|e| fdo::Error::Failed(format!("failed to persist download job: {e}")))?;
         }

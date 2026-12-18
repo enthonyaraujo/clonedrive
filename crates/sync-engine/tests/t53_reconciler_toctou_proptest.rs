@@ -1063,3 +1063,180 @@ async fn mirror_downloads_overlap_within_account_limit_and_converge() {
         assert_eq!(server.with_state(|st| st.media_range_requests.len()), 6);
     }
 }
+
+async fn mirror_fixture() -> (
+    FakeDriveServer,
+    TempDir,
+    TransferEngine,
+    Arc<AccountTransferContext>,
+    SyncRootRecord,
+) {
+    let server = FakeDriveServer::start().await;
+    server.with_state(|s| {
+        s.seed_file(
+            "binary",
+            "binary",
+            "root",
+            "text/plain",
+            b"original".to_vec(),
+            None,
+        )
+    });
+    let tmp = TempDir::new().unwrap();
+    let dir = tmp.path().join("mirror");
+    fs::create_dir(&dir).unwrap();
+    let (net, _ctrl) = NetworkMonitor::manual(NetworkState::Online);
+    let engine = TransferEngine::new(TransferEngineConfig::default(), net);
+    let ctx = build_transfer_ctx(&server, &tmp, "mirror.sqlite3", &engine);
+    let root = SyncRootRecord {
+        root_id: "mirror".into(),
+        drive_id: "my_drive".into(),
+        remote_folder_id: "root".into(),
+        local_path: dir.to_string_lossy().into_owned(),
+        mode: SyncMode::Mirror,
+        paused: false,
+        exclude_rules: Vec::new(),
+        selected_subtrees: Vec::new(),
+    };
+    ctx.state_db
+        .lock()
+        .unwrap()
+        .upsert_sync_root(&root)
+        .unwrap();
+    (server, tmp, engine, ctx, root)
+}
+
+#[tokio::test]
+async fn mirror_md5_only_cache_converges_and_rechecks_new_revisions() {
+    let (server, _tmp, engine, ctx, root) = mirror_fixture().await;
+    let sync = SyncReconciler::default();
+    assert_eq!(
+        sync.reconcile_root(&engine, &ctx, &root, false)
+            .await
+            .unwrap()
+            .downloaded,
+        1
+    );
+    let mut node = ctx
+        .state_db
+        .lock()
+        .unwrap()
+        .get_remote_node(&clonedrive_core::FileId::new("binary").unwrap())
+        .unwrap()
+        .unwrap();
+    node.sha256_checksum = None;
+    ctx.state_db
+        .lock()
+        .unwrap()
+        .upsert_remote_node(&node)
+        .unwrap();
+    for _ in 0..3 {
+        assert_eq!(
+            sync.reconcile_root(&engine, &ctx, &root, false)
+                .await
+                .unwrap()
+                .downloaded,
+            0
+        );
+    }
+    assert_eq!(server.with_state(|s| s.media_range_requests.len()), 1);
+    node.head_revision_id = Some("rev-2".into());
+    ctx.state_db
+        .lock()
+        .unwrap()
+        .upsert_remote_node(&node)
+        .unwrap();
+    assert_eq!(
+        sync.reconcile_root(&engine, &ctx, &root, false)
+            .await
+            .unwrap()
+            .downloaded,
+        1
+    );
+    assert_eq!(
+        sync.reconcile_root(&engine, &ctx, &root, false)
+            .await
+            .unwrap()
+            .downloaded,
+        0
+    );
+    node.md5_checksum = Some("0".repeat(32));
+    ctx.state_db
+        .lock()
+        .unwrap()
+        .upsert_remote_node(&node)
+        .unwrap();
+    assert!(
+        sync.reconcile_root(&engine, &ctx, &root, false)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        fs::read(PathBuf::from(&root.local_path).join("binary")).unwrap(),
+        b"original"
+    );
+}
+
+#[tokio::test]
+async fn mirror_defers_to_recovered_writer_without_a_second_job() {
+    use clonedrive_storage::{TransferJobState, TransferPriority};
+    let (server, _tmp, engine, ctx, root) = mirror_fixture().await;
+    let sync = SyncReconciler::default();
+    let dest = PathBuf::from(&root.local_path).join("binary");
+    let mut job = clonedrive_transfer_engine::new_download_job(
+        "binary",
+        dest.to_string_lossy(),
+        8,
+        Some(hash_str(b"original")),
+        None,
+        None,
+        None,
+        false,
+        false,
+        TransferPriority::MirrorSync,
+    );
+    job.state = TransferJobState::Active;
+    {
+        let mut db = ctx.state_db.lock().unwrap();
+        db.insert_transfer_job(&job).unwrap();
+        assert_eq!(db.recover_interrupted_transfer_jobs().unwrap(), 1);
+    }
+    for state in [
+        TransferJobState::Queued,
+        TransferJobState::Paused,
+        TransferJobState::Active,
+    ] {
+        ctx.state_db
+            .lock()
+            .unwrap()
+            .mark_transfer_state(job.job_id, state, None, 0, None)
+            .unwrap();
+        assert_eq!(
+            sync.reconcile_root(&engine, &ctx, &root, false)
+                .await
+                .unwrap()
+                .downloaded,
+            0
+        );
+        assert_eq!(
+            ctx.state_db
+                .lock()
+                .unwrap()
+                .list_transfer_jobs(None)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(!dest.exists());
+    }
+    engine.execute_job(&ctx, job).await.unwrap();
+    assert_eq!(
+        sync.reconcile_root(&engine, &ctx, &root, false)
+            .await
+            .unwrap()
+            .downloaded,
+        0
+    );
+    assert_eq!(server.with_state(|s| s.media_range_requests.len()), 1);
+    assert_eq!(fs::read(dest).unwrap(), b"original");
+}

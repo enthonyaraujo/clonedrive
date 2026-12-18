@@ -53,7 +53,8 @@ impl StreamingDualHasher {
         self.update_from_reader(File::open(path)?)
     }
 
-    pub(crate) fn update_from_reader(&mut self, mut file: File) -> std::io::Result<u64> {
+    /// Hash a descriptor opened by the caller with its own containment checks.
+    pub fn update_from_reader(&mut self, mut file: File) -> std::io::Result<u64> {
         let mut buf = vec![0_u8; 64 * 1024];
         let mut total = 0_u64;
         loop {

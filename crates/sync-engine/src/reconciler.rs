@@ -761,6 +761,16 @@ impl SyncReconciler {
             .collect();
         base_records.retain(|b| !ignored_ids.contains(&b.file_id));
         remote_snapshots.retain(|r| !ignored_ids.contains(&r.file_id));
+        // A missing Drive SHA-256 is unknown, never an empty content digest.
+        // Resolve it only from a verified MD5 bound to the same revision and size.
+        resolve_md5_snapshots(
+            ctx,
+            &guard,
+            &mut remote_snapshots,
+            &remote_by_id_map,
+            &base_records,
+        )
+        .await?;
         let base_by_path: HashMap<PathBuf, &SyncStateRecord> = base_records
             .iter()
             .map(|b| (PathBuf::from(&b.relative_path), b))
@@ -1142,6 +1152,11 @@ impl SyncReconciler {
                                     .min(pending.len() + engine.download_slots(ctx, pending.len()))
                                     .min(8);
                             }
+                            // A recovered or paused writer owns this destination. The next
+                            // automatic pass will adopt its verified result.
+                            Err(SyncError::Transfer(
+                                clonedrive_transfer_engine::TransferError::DownloadPending,
+                            )) => {}
                             Err(e) => {
                                 first_error.get_or_insert(e);
                             }
@@ -1482,6 +1497,73 @@ fn download_id(action: &SyncAction) -> Option<&str> {
     }
 }
 
+async fn resolve_md5_snapshots(
+    ctx: &AccountTransferContext,
+    guard: &SyncPathGuard,
+    snapshots: &mut [RemoteSnapshotNode],
+    remote: &HashMap<String, &RemoteNodeRecord>,
+    base: &[SyncStateRecord],
+) -> Result<(), SyncError> {
+    if !snapshots.iter().any(|s| s.sha256.is_empty()) {
+        return Ok(());
+    }
+    let by_id: HashMap<_, _> = base.iter().map(|b| (b.file_id.as_str(), b)).collect();
+    for snapshot in snapshots.iter_mut().filter(|s| s.sha256.is_empty()) {
+        let Some(&b) = by_id.get(snapshot.file_id.as_str()) else {
+            continue;
+        };
+        let node = remote[&snapshot.file_id];
+        let (Some(md5), Some(sha), Some(revision)) = (
+            node.md5_checksum.as_deref(),
+            b.base_local_sha256.as_deref(),
+            node.head_revision_id.as_deref(),
+        ) else {
+            continue;
+        };
+        if revision.is_empty()
+            || b.base_remote_head_rev.as_deref() != Some(revision)
+            || b.base_local_size != Some(node.size_bytes)
+            || b.status != SyncNodeStatus::Synced
+            || sha.len() != 64
+            || md5.len() != 32
+            || !md5.bytes().all(|c| c.is_ascii_hexdigit())
+        {
+            continue;
+        }
+        let marker = format!("md5:{}", md5.to_ascii_lowercase());
+        if b.base_remote_checksum.as_deref() == Some(sha) {
+            // Older profiles recorded only SHA-256. Upgrade once, without fetching media.
+            let guard = guard.clone();
+            let path = PathBuf::from(&b.relative_path);
+            let digest = tokio::task::spawn_blocking(move || {
+                let file = guard.open_file_nofollow(&path).ok()?;
+                let mut h = clonedrive_transfer_engine::StreamingDualHasher::new();
+                h.update_from_reader(file).ok()?;
+                Some(h.finalize())
+            })
+            .await
+            .map_err(|_| SyncError::InvalidConfig("checksum worker stopped".into()))?;
+            if !digest.is_some_and(|d| {
+                d.sha256_hex == sha
+                    && d.md5_hex.eq_ignore_ascii_case(md5)
+                    && d.bytes_hashed == node.size_bytes
+            }) {
+                continue;
+            }
+            let mut upgraded = b.clone();
+            upgraded.base_remote_checksum = Some(marker);
+            ctx.state_db
+                .lock()
+                .map_err(|_| SyncError::InvalidConfig("state DB lock poisoned".into()))?
+                .upsert_sync_state(&upgraded)?;
+        } else if b.base_remote_checksum.as_deref() != Some(&marker) {
+            continue;
+        }
+        sha.clone_into(&mut snapshot.sha256);
+    }
+    Ok(())
+}
+
 // Hash the already guarded descriptor, never reopen an untrusted filename.
 fn hash_scanned_file(
     guard: &SyncPathGuard,
@@ -1601,7 +1683,11 @@ fn persist_synced_state(
         base_local_size: Some(meta.len()),
         base_local_sha256: Some(sha256.to_owned()),
         base_remote_head_rev: head_revision_id,
-        base_remote_checksum: Some(sha256.to_owned()),
+        base_remote_checksum: remote
+            .filter(|r| r.sha256_checksum.as_deref().is_none_or(str::is_empty))
+            .and_then(|r| r.md5_checksum.as_deref())
+            .map(|md5| format!("md5:{}", md5.to_ascii_lowercase()))
+            .or_else(|| Some(sha256.to_owned())),
         base_remote_name: remote.map(|r| r.name.clone()),
         base_remote_parent_id: remote
             .and_then(|r| r.parent_id.as_ref().map(|p| p.as_str().to_owned())),

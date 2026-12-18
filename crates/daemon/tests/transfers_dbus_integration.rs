@@ -273,6 +273,25 @@ async fn transfers_dbus_service_batches_signals_under_10hz_and_supports_pause_re
         .expect("list paused");
     assert!(paused_jobs.iter().any(|j| j.job_id == slow_job.job_id));
 
+    // Re-enqueuing a paused destination must preserve the explicit pause and history.
+    let duplicate = xfer
+        .enqueue_download(
+            &acct_str,
+            "xfer_throttled",
+            &slow_dl.to_string_lossy(),
+            false,
+            30,
+        )
+        .await
+        .unwrap();
+    assert_eq!(duplicate.job_id, slow_job.job_id);
+    assert_eq!(duplicate.state, "paused");
+    let summary = xfer.get_transfer_summary().await.unwrap();
+    assert_eq!(summary.completed_count, 4);
+    assert_eq!(summary.paused_count, 1);
+    assert_eq!(summary.queued_count, 0);
+    assert_eq!(summary.active_count, 0);
+
     let resumed_n = xfer
         .resume_transfers(&acct_str, &slow_job.job_id)
         .await
