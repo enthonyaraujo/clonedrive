@@ -15,6 +15,7 @@ mod icons;
 mod sync_view;
 mod theme;
 mod transfers_view;
+mod upload_picker;
 mod welcome;
 
 use crate::app::DesktopApp;

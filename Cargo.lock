@@ -312,6 +312,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "serde",
+ "serde_repr",
  "tokio",
  "zbus 6.6.0",
 ]
@@ -1044,6 +1045,7 @@ name = "clonedrive-desktop"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "ashpd",
  "clonedrive-core",
  "clonedrive-ipc",
  "eframe",
@@ -1053,6 +1055,7 @@ dependencies = [
  "secrecy",
  "tokio",
  "tracing",
+ "url",
  "winit",
  "zbus 6.6.0",
  "zeroize",

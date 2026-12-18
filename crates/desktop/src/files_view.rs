@@ -2,6 +2,7 @@ use crate::components::{status_badge, surface_card};
 use crate::dbus_bridge::{DaemonCommand, DaemonSnapshot, DbusBridge};
 use crate::icons::{IconKind, paint_at};
 use crate::theme::{Palette, Spacing};
+use crate::upload_picker::Selection;
 use clonedrive_core::{Language, TextKey, t};
 use clonedrive_ipc::{DriveNodeDto, StorageQuotaDto};
 use egui::{Frame, Key, Modifiers, RichText, Stroke, Ui};
@@ -68,6 +69,7 @@ pub(crate) enum FileDialog {
         dest_path: String,
     },
     Upload {
+        reason: TextKey,
         local_path: String,
     },
 }
@@ -94,6 +96,14 @@ impl CloudViewKind {
     }
 }
 
+struct PendingUpload {
+    lang: Language,
+    account_id: String,
+    drive_id: String,
+    parent_id: String,
+    reply: std::sync::mpsc::Receiver<Selection>,
+}
+
 /// Mutable UI state for the native `egui` Cloud File Manager (`T3.3`).
 #[allow(clippy::struct_excessive_bools)]
 pub(crate) struct FilesViewState {
@@ -116,6 +126,7 @@ pub(crate) struct FilesViewState {
     pub(crate) new_perm_expansive: bool,
     last_loaded_key: Option<String>,
     quota_requested: Option<String>,
+    pending_upload: Option<PendingUpload>,
     /// Optional synthetic dataset strictly for `--audit-files-10k` (`TS-02`/`TS-04`) benchmarking.
     pub(crate) bench_items: Option<Arc<Vec<DriveNodeDto>>>,
     cached_key: Option<(u64, usize, String, SortColumn, bool)>,
@@ -145,11 +156,68 @@ impl FilesViewState {
             new_perm_expansive: false,
             last_loaded_key: None,
             quota_requested: None,
+            pending_upload: None,
             bench_items: None,
             cached_key: None,
             cached_visible_indices: Arc::new(Vec::new()),
             cached_duplicate_names: Arc::new(HashMap::new()),
         }
+    }
+
+    fn choose_upload(&mut self, lang: Language, account_id: &str, bridge: &DbusBridge) {
+        if self.pending_upload.is_some() {
+            return;
+        }
+        let (reply, receiver) = std::sync::mpsc::channel();
+        self.dialog = FileDialog::None;
+        self.pending_upload = Some(PendingUpload {
+            lang,
+            account_id: account_id.to_owned(),
+            drive_id: self.active_drive_id.clone(),
+            parent_id: self.current_folder_id().to_owned(),
+            reply: receiver,
+        });
+        bridge.send(DaemonCommand::ChooseUpload { lang, reply });
+    }
+
+    /// A late portal response must never upload to a different destination.
+    pub(crate) fn poll_upload(&mut self, in_my_drive: bool, bridge: &DbusBridge) {
+        let Some(pending) = self.pending_upload.as_ref() else {
+            return;
+        };
+        if !in_my_drive
+            || self.selected_account_id.as_ref() != Some(&pending.account_id)
+            || self.active_drive_id != pending.drive_id
+            || self.current_folder_id() != pending.parent_id
+        {
+            self.pending_upload = None;
+            return;
+        }
+        let selection = match pending.reply.try_recv() {
+            Ok(value) => value,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Selection::Unavailable,
+        };
+        match selection {
+            Selection::File(local_path) => bridge.send(DaemonCommand::UploadFile {
+                lang: pending.lang,
+                account_id: pending.account_id.clone(),
+                parent_id: pending.parent_id.clone(),
+                local_path,
+            }),
+            Selection::Cancelled => {}
+            Selection::Invalid | Selection::Unavailable => {
+                self.dialog = FileDialog::Upload {
+                    reason: if selection == Selection::Invalid {
+                        TextKey::UploadPickerInvalid
+                    } else {
+                        TextKey::UploadPickerUnavailable
+                    },
+                    local_path: String::new(),
+                };
+            }
+        }
+        self.pending_upload = None;
     }
 
     pub(crate) fn current_folder_id(&self) -> &str {
@@ -184,6 +252,11 @@ impl FilesViewState {
             self.active_drive_id,
             self.current_folder_id()
         );
+        if self.last_loaded_key.as_ref() != Some(&key)
+            && matches!(self.dialog, FileDialog::Upload { .. })
+        {
+            self.dialog = FileDialog::None;
+        }
         self.last_loaded_key = Some(key);
 
         if let Some(dbus_view) = view.dbus_view_name() {
@@ -429,6 +502,9 @@ pub(crate) fn render_files_view(
         ui.add_space(Spacing::SM);
     }
 
+    if state.pending_upload.is_some() {
+        ui.label(RichText::new(t(lang, TextKey::ChooseUpload)).color(palette.text_secondary));
+    }
     render_feedback_and_prompts(ui, palette, lang, &account_id, snapshot, bridge);
 
     if let Some(selected_item) = state
@@ -737,10 +813,14 @@ fn render_toolbar(
                         };
                         ui.close();
                     }
-                    if ui.button(t(lang, TextKey::FilesUpload)).clicked() {
-                        state.dialog = FileDialog::Upload {
-                            local_path: String::new(),
-                        };
+                    if ui
+                        .add_enabled(
+                            state.pending_upload.is_none(),
+                            egui::Button::new(t(lang, TextKey::FilesUpload)),
+                        )
+                        .clicked()
+                    {
+                        state.choose_upload(lang, account_id, bridge);
                         ui.close();
                     }
                 });
@@ -1332,8 +1412,8 @@ fn render_active_dialog(
                     }
                 });
             }
-            FileDialog::Upload { local_path } => {
-                ui.label(RichText::new(t(lang, TextKey::FilesUpload)).strong());
+            FileDialog::Upload { local_path, reason } => {
+                ui.colored_label(palette.conflict.fg, t(lang, *reason));
                 ui.horizontal_wrapped(|ui| {
                     ui.label(t(lang, TextKey::FilesSourcePath));
                     ui.text_edit_singleline(local_path);
@@ -1344,6 +1424,7 @@ fn render_active_dialog(
                         && !local_path.trim().is_empty()
                     {
                         bridge.send(DaemonCommand::UploadFile {
+                            lang,
                             account_id: account_id.to_owned(),
                             parent_id: current_parent,
                             local_path: local_path.trim().to_owned(),
@@ -2319,6 +2400,90 @@ pub(crate) fn build_ts02_ts04_dataset(count: usize) -> Vec<DriveNodeDto> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picker_submits_once_to_the_original_folder() {
+        let (bridge, mut commands) = DbusBridge::test_channel();
+        let mut state = FilesViewState::new();
+        state.selected_account_id = Some("a".into());
+        state
+            .breadcrumbs
+            .push(("folder-id".into(), "Reports".into()));
+        state.choose_upload(Language::PtBr, "a", &bridge);
+        state.choose_upload(Language::PtBr, "a", &bridge);
+        let DaemonCommand::ChooseUpload { reply, .. } = commands.try_recv().unwrap() else {
+            panic!("expected the portal request")
+        };
+        state.poll_upload(true, &bridge);
+        assert!(commands.try_recv().is_err());
+        reply
+            .send(Selection::File("/tmp/Relatório #1.pdf".into()))
+            .unwrap();
+        state.poll_upload(true, &bridge);
+        state.poll_upload(true, &bridge);
+        let DaemonCommand::UploadFile {
+            lang,
+            account_id,
+            parent_id,
+            local_path,
+        } = commands.try_recv().unwrap()
+        else {
+            panic!("expected a file upload")
+        };
+        assert_eq!(lang, Language::PtBr);
+        assert_eq!(account_id, "a");
+        assert_eq!(parent_id, "folder-id");
+        assert_eq!(local_path, "/tmp/Relatório #1.pdf");
+        assert!(commands.try_recv().is_err());
+        assert_eq!(state.dialog, FileDialog::None);
+    }
+
+    #[test]
+    fn cancellation_and_stale_picker_results_never_upload() {
+        for case in ["cancel", "account", "drive", "folder", "view"] {
+            let (bridge, mut commands) = DbusBridge::test_channel();
+            let mut state = FilesViewState::new();
+            state.selected_account_id = Some("a".into());
+            state.choose_upload(Language::En, "a", &bridge);
+            let DaemonCommand::ChooseUpload { reply, .. } = commands.try_recv().unwrap() else {
+                panic!("expected the portal request")
+            };
+            match case {
+                "account" => state.selected_account_id = Some("b".into()),
+                "drive" => state.active_drive_id = "shared".into(),
+                "folder" => state.breadcrumbs.push(("other".into(), "other".into())),
+                _ => {}
+            }
+            reply
+                .send(if case == "cancel" {
+                    Selection::Cancelled
+                } else {
+                    Selection::File("/tmp/ignored".into())
+                })
+                .unwrap();
+            state.poll_upload(case != "view", &bridge);
+            assert!(commands.try_recv().is_err());
+            assert!(state.pending_upload.is_none());
+            assert_eq!(state.dialog, FileDialog::None);
+        }
+    }
+
+    #[test]
+    fn unavailable_picker_offers_the_existing_path_input_without_sending() {
+        let (bridge, mut commands) = DbusBridge::test_channel();
+        let mut state = FilesViewState::new();
+        state.selected_account_id = Some("a".into());
+        state.choose_upload(Language::En, "a", &bridge);
+        let DaemonCommand::ChooseUpload { reply, .. } = commands.try_recv().unwrap() else {
+            panic!("expected the portal request")
+        };
+        reply.send(Selection::Unavailable).unwrap();
+        state.poll_upload(true, &bridge);
+        assert!(
+            matches!(state.dialog,FileDialog::Upload{reason:TextKey::UploadPickerUnavailable,ref local_path} if local_path.is_empty())
+        );
+        assert!(commands.try_recv().is_err());
+    }
 
     #[test]
     fn column_clicks_reverse_only_the_current_sort() {

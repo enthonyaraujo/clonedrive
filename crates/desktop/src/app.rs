@@ -1219,6 +1219,10 @@ impl DesktopApp {
         let palette = self.palette;
         let lang = self.config.language;
 
+        self.files_view.poll_upload(
+            self.active_view == NavView::MyFiles && snapshot.connected,
+            &self.bridge,
+        );
         match self.active_view {
             NavView::Overview => self.render_overview(ui, snapshot),
             NavView::MyFiles => render_files_view(

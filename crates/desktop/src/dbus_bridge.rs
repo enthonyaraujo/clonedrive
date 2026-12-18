@@ -132,7 +132,12 @@ pub(crate) enum DaemonCommand {
         dest_path: String,
         acknowledge_abuse: bool,
     },
+    ChooseUpload {
+        lang: clonedrive_core::Language,
+        reply: std::sync::mpsc::Sender<crate::upload_picker::Selection>,
+    },
     UploadFile {
+        lang: clonedrive_core::Language,
         account_id: String,
         parent_id: String,
         local_path: String,
@@ -601,6 +606,16 @@ async fn handle_command(
     ctx: &egui::Context,
 ) {
     match cmd {
+        DaemonCommand::ChooseUpload { lang, reply } => {
+            // Keep processing daemon signals while the desktop waits for user input.
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let selection = crate::upload_picker::choose(lang).await;
+                if reply.send(selection).is_ok() {
+                    ctx.request_repaint();
+                }
+            });
+        }
         DaemonCommand::Refresh => {
             refresh_from_daemon(proxy, transfers, sync, offline, fuse, snapshot, ctx).await;
         }
@@ -1332,6 +1347,7 @@ async fn handle_file_command(
             Err(err) => set_file_err(snapshot, ctx, err),
         },
         DaemonCommand::UploadFile {
+            lang,
             account_id,
             parent_id,
             local_path,
@@ -1340,8 +1356,9 @@ async fn handle_file_command(
             .await
         {
             Ok(node) => update_snapshot(snapshot, ctx, |s| {
-                s.file_items.push(node.clone());
-                s.files_feedback = Some(Ok(format!("Uploaded '{}'", node.name)));
+                let message = clonedrive_core::t(lang, clonedrive_core::TextKey::UploadComplete);
+                s.files_feedback = Some(Ok(message.replace("{name}", &node.name)));
+                s.file_items.push(node);
             }),
             Err(err) => set_file_err(snapshot, ctx, err),
         },

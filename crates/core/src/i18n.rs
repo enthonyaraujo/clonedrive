@@ -212,6 +212,10 @@ pub enum TextKey {
     FilesSortSize,
     FilesSortType,
     FilesNewFolder,
+    UploadComplete,
+    ChooseUpload,
+    UploadPickerUnavailable,
+    UploadPickerInvalid,
     FilesUpload,
     FilesDownload,
     FilesRename,
@@ -486,6 +490,10 @@ pub const ALL_TEXT_KEYS: &[TextKey] = &[
     TextKey::FilesSortSize,
     TextKey::FilesSortType,
     TextKey::FilesNewFolder,
+    TextKey::UploadComplete,
+    TextKey::ChooseUpload,
+    TextKey::UploadPickerUnavailable,
+    TextKey::UploadPickerInvalid,
     TextKey::FilesUpload,
     TextKey::FilesDownload,
     TextKey::FilesRename,
@@ -799,6 +807,12 @@ const fn translate_en(key: TextKey) -> &'static str {
         TextKey::FilesSortSize => "Size",
         TextKey::FilesSortType => "Type",
         TextKey::FilesNewFolder => "New Folder",
+        TextKey::UploadComplete => "Uploaded “{name}”.",
+        TextKey::ChooseUpload => "Choose a file to upload",
+        TextKey::UploadPickerUnavailable => {
+            "Could not open the file chooser. Enter the full file path below."
+        }
+        TextKey::UploadPickerInvalid => "Choose a local file that is available on this computer.",
         TextKey::FilesUpload => "Upload",
         TextKey::FilesDownload => "Download",
         TextKey::FilesRename => "Rename",
@@ -1131,6 +1145,12 @@ const fn translate_pt_br(key: TextKey) -> &'static str {
         TextKey::FilesSortSize => "Tamanho",
         TextKey::FilesSortType => "Tipo",
         TextKey::FilesNewFolder => "Nova pasta",
+        TextKey::UploadComplete => "Arquivo “{name}” enviado.",
+        TextKey::ChooseUpload => "Escolha um arquivo para enviar",
+        TextKey::UploadPickerUnavailable => {
+            "Não foi possível abrir o seletor de arquivos. Informe o caminho completo abaixo."
+        }
+        TextKey::UploadPickerInvalid => "Escolha um arquivo local disponível neste computador.",
         TextKey::FilesUpload => "Enviar",
         TextKey::FilesDownload => "Baixar",
         TextKey::FilesRename => "Renomear",
