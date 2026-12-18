@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "stage-*", "feat/*", "fix/*"]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  check-and-test:
+    name: Fedora Rust Quality & Security Gates
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:45
+    steps:
+      - name: Install Fedora system dependencies
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            gcc gcc-c++ pkgconf-pkg-config git curl ca-certificates \
+            wayland-devel libxkbcommon-devel mesa-libGL-devel mesa-libEGL-devel \
+            libX11-devel libXcursor-devel libXi-devel libXrandr-devel \
+            dbus-daemon fuse3-devel
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --component rustfmt,clippy
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Install cargo-audit and cargo-deny
+        run: |
+          cargo install --locked cargo-audit cargo-deny
+
+      - name: Verify formatting (cargo fmt)
+        run: cargo fmt --all -- --check
+
+      - name: Verify workspace build (cargo check)
+        run: cargo check --locked --workspace --all-targets
+
+      - name: Verify lints (cargo clippy -D warnings)
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Enforce desktop crate dependency boundary
+        run: |
+          set -euo pipefail
+          TREE=$(cargo tree --locked -p clonedrive-desktop)
+          for forbidden in clonedrive-drive-api clonedrive-sync-engine clonedrive-transfer-engine clonedrive-filesystem rusqlite; do
+            if echo "$TREE" | grep -q "$forbidden"; then
+              echo "ERROR: Forbidden dependency '$forbidden' found in clonedrive-desktop!"
+              exit 1
+            fi
+          done
+          echo "Desktop dependency boundary verified."
+
+      - name: Run unit and integration tests (cargo test)
+        run: dbus-run-session -- cargo test --locked --workspace
+
+      - name: Audit security advisories (cargo audit)
+        run: cargo audit
+
+      - name: Audit licenses, bans and sources (cargo deny)
+        run: cargo deny --locked check

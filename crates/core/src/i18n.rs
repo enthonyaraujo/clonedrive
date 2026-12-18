@@ -1,0 +1,910 @@
+use serde::{Deserialize, Serialize};
+use std::fmt;
+
+/// Supported user-interface languages (`en` and `pt-BR`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum Language {
+    /// English (default).
+    #[default]
+    #[serde(rename = "en")]
+    En,
+    /// Brazilian Portuguese.
+    #[serde(rename = "pt-BR")]
+    PtBr,
+}
+
+impl Language {
+    /// Returns the BCP-47 language tag.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::PtBr => "pt-BR",
+        }
+    }
+
+    /// Returns the human-readable native name of the language.
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::En => "English",
+            Self::PtBr => "Português (Brasil)",
+        }
+    }
+
+    /// Parses a language tag (case-insensitive, accepts `pt`, `pt-BR`, `pt_BR`, `en`, `en-US`).
+    pub fn parse_tag(tag: &str) -> Option<Self> {
+        let normalized = tag.trim().to_ascii_lowercase();
+        if normalized == "en" || normalized.starts_with("en-") || normalized.starts_with("en_") {
+            Some(Self::En)
+        } else if normalized == "pt"
+            || normalized.starts_with("pt-")
+            || normalized.starts_with("pt_")
+        {
+            Some(Self::PtBr)
+        } else {
+            None
+        }
+    }
+
+    /// Detects the best matching language from `LC_ALL` / `LANG`, falling back to English.
+    pub fn detect_from_env() -> Self {
+        for var in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+            if let Ok(val) = std::env::var(var)
+                && let Some(lang) = Self::parse_tag(&val)
+            {
+                return lang;
+            }
+        }
+        Self::En
+    }
+}
+
+impl fmt::Display for Language {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.code())
+    }
+}
+
+/// Strongly typed localization keys shared by GUI and CLI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TextKey {
+    AppTitle,
+    AppSubtitle,
+    // Navigation (10 views)
+    NavOverview,
+    NavMyFiles,
+    NavShared,
+    NavRecents,
+    NavStarred,
+    NavTrash,
+    NavTransfers,
+    NavSync,
+    NavAccounts,
+    NavAccountsSettings,
+    NavSettings,
+    // Daemon status & actions
+    DaemonConnected,
+    DaemonDisconnected,
+    DaemonPaused,
+    DaemonRunning,
+    ActionRefresh,
+    ActionPauseSync,
+    ActionResumeSync,
+    ActionRetryConnection,
+    // Status badges
+    BadgeSynced,
+    BadgeSyncing,
+    BadgeOfflinePinned,
+    BadgeConflict,
+    BadgeError,
+    BadgePaused,
+    // Settings & Theme
+    SettingsAppearance,
+    SettingsLanguage,
+    SettingsDesignGallery,
+    SettingsDiagnostics,
+    ThemeAuto,
+    ThemeLight,
+    ThemeDark,
+    // Honest stage placeholders
+    StageScheduledTitle,
+    Stage02Notice,
+    Stage03Notice,
+    Stage04Notice,
+    Stage05Notice,
+    // Overview & metrics
+    OverviewDaemonCard,
+    OverviewArchitectureCard,
+    OverviewReactiveCard,
+    MetricRepaintCount,
+    MetricStartupMs,
+    MetricAccountsLinked,
+    MetricDaemonVersion,
+    KeyboardShortcutsHint,
+    // Accounts & User-Supplied OAuth (BYOC / Personal Mode)
+    AccountsLinkedTitle,
+    AccountsEmptyHint,
+    AccountsWizardTitle,
+    AccountsConnectSubtitle,
+    AccountsModePersonal,
+    AccountsModeByoc,
+    AccountsTestingCaveat,
+    AccountsClientIdLabel,
+    AccountsClientSecretLabel,
+    AccountsSignInButton,
+    AccountsSigningIn,
+    AccountsRemoveButton,
+    AccountsConfirmRemove,
+    AccountsCancelButton,
+    AccountsRevokeRemote,
+    AccountsPurgeLocal,
+    AccountsStatusAuthenticated,
+    AccountsStatusReauthRequired,
+    AccountsStatusSignedOut,
+    AccountsNoTokensNotice,
+    // Cloud File Manager & Storage Quota (Stage 03)
+    QuotaCardTitle,
+    QuotaUnlimited,
+    QuotaNoAccount,
+    FilesAccountLabel,
+    FilesSharedDriveLabel,
+    FilesMyDriveRoot,
+    FilesSearchPlaceholder,
+    FilesSearchLocal,
+    FilesSearchRemote,
+    FilesViewList,
+    FilesViewGrid,
+    FilesSortName,
+    FilesSortModified,
+    FilesSortSize,
+    FilesSortType,
+    FilesNewFolder,
+    FilesUpload,
+    FilesDownload,
+    FilesRename,
+    FilesMove,
+    FilesCopy,
+    FilesStar,
+    FilesUnstar,
+    FilesTrash,
+    FilesRestore,
+    FilesDeletePermanent,
+    FilesConfirmPermanentDelete,
+    FilesOpenBrowser,
+    FilesExportWorkspace,
+    FilesProperties,
+    FilesRevisions,
+    FilesSharing,
+    FilesNoAccountHint,
+    FilesEmptyFolder,
+    FilesShortcutsHint,
+    FilesAbuseConsentTitle,
+    FilesAbuseConsentConfirm,
+    FilesBrowserFallbackNotice,
+    // Stage 04 Transfers view
+    TransfersTabActive,
+    TransfersTabQueued,
+    TransfersTabCompleted,
+    TransfersTabFailed,
+    TransfersPauseAll,
+    TransfersResumeAll,
+    TransfersPause,
+    TransfersResume,
+    TransfersCancel,
+    TransfersAggregateProgress,
+    TransfersCurrentSpeed,
+    TransfersBandwidthTitle,
+    TransfersUploadLimit,
+    TransfersDownloadLimit,
+    TransfersApplyLimits,
+    TransfersUnlimitedHint,
+    TransfersEmpty,
+    TransfersNetworkOffline,
+    TransfersDirectionUpload,
+    TransfersDirectionDownload,
+    TransfersDirectionExport,
+    // Stage 05 Sync & Conflicts view
+    SyncRootsTitle,
+    SyncAddRootTitle,
+    SyncLocalPathLabel,
+    SyncRemoteFolderLabel,
+    SyncModeMirror,
+    SyncModeSelective,
+    SyncSelectiveSubtreesLabel,
+    SyncExcludeRulesLabel,
+    SyncAddRootButton,
+    SyncSaveConfigButton,
+    SyncRemoveRootButton,
+    SyncNowButton,
+    SyncPauseAllButton,
+    SyncResumeAllButton,
+    SyncEmptyRoots,
+    SyncConflictsTitle,
+    SyncNoConflicts,
+    SyncConflictOriginal,
+    SyncConflictCopy,
+    SyncConflictKeepBoth,
+    SyncConflictKeepLocal,
+    SyncConflictKeepRemote,
+    SyncMassDeleteTitle,
+    SyncMassDeleteWarning,
+    SyncMassDeleteCheckbox,
+    SyncMassDeleteCancelSafe,
+    SyncMassDeleteConfirmAction,
+    // Stage 06 Bounded Cache & Offline Pinning
+    FilesPinOffline,
+    FilesUnpinOffline,
+    CacheUsageTitle,
+    CacheMaxCapLabel,
+    CachePinnedUsageLabel,
+    CacheFreeDiskLabel,
+    CacheEvictNowButton,
+    OfflinePinnedListTitle,
+    OfflineEmptyHint,
+    OfflineRefreshPinnedButton,
+    // Stage 07 FUSE3 Virtual Drive
+    FuseSectionTitle,
+    FuseMountButton,
+    FuseUnmountButton,
+    FuseMountedBadge,
+    FuseUnmountedBadge,
+    // Stage 08 Linux Desktop Integration
+    DesktopSectionTitle,
+    DesktopAutostartToggle,
+    DesktopNotificationsToggle,
+    DesktopTrayToggle,
+}
+
+/// All localization keys (used to verify complete EN / PT-BR translation coverage).
+pub const ALL_TEXT_KEYS: &[TextKey] = &[
+    TextKey::AppTitle,
+    TextKey::AppSubtitle,
+    TextKey::NavOverview,
+    TextKey::NavMyFiles,
+    TextKey::NavShared,
+    TextKey::NavRecents,
+    TextKey::NavStarred,
+    TextKey::NavTrash,
+    TextKey::NavTransfers,
+    TextKey::NavSync,
+    TextKey::NavAccounts,
+    TextKey::NavAccountsSettings,
+    TextKey::NavSettings,
+    TextKey::DaemonConnected,
+    TextKey::DaemonDisconnected,
+    TextKey::DaemonPaused,
+    TextKey::DaemonRunning,
+    TextKey::ActionRefresh,
+    TextKey::ActionPauseSync,
+    TextKey::ActionResumeSync,
+    TextKey::ActionRetryConnection,
+    TextKey::BadgeSynced,
+    TextKey::BadgeSyncing,
+    TextKey::BadgeOfflinePinned,
+    TextKey::BadgeConflict,
+    TextKey::BadgeError,
+    TextKey::BadgePaused,
+    TextKey::SettingsAppearance,
+    TextKey::SettingsLanguage,
+    TextKey::SettingsDesignGallery,
+    TextKey::SettingsDiagnostics,
+    TextKey::ThemeAuto,
+    TextKey::ThemeLight,
+    TextKey::ThemeDark,
+    TextKey::StageScheduledTitle,
+    TextKey::Stage02Notice,
+    TextKey::Stage03Notice,
+    TextKey::Stage04Notice,
+    TextKey::Stage05Notice,
+    TextKey::OverviewDaemonCard,
+    TextKey::OverviewArchitectureCard,
+    TextKey::OverviewReactiveCard,
+    TextKey::MetricRepaintCount,
+    TextKey::MetricStartupMs,
+    TextKey::MetricAccountsLinked,
+    TextKey::MetricDaemonVersion,
+    TextKey::KeyboardShortcutsHint,
+    TextKey::AccountsLinkedTitle,
+    TextKey::AccountsEmptyHint,
+    TextKey::AccountsWizardTitle,
+    TextKey::AccountsConnectSubtitle,
+    TextKey::AccountsModePersonal,
+    TextKey::AccountsModeByoc,
+    TextKey::AccountsTestingCaveat,
+    TextKey::AccountsClientIdLabel,
+    TextKey::AccountsClientSecretLabel,
+    TextKey::AccountsSignInButton,
+    TextKey::AccountsSigningIn,
+    TextKey::AccountsRemoveButton,
+    TextKey::AccountsConfirmRemove,
+    TextKey::AccountsCancelButton,
+    TextKey::AccountsRevokeRemote,
+    TextKey::AccountsPurgeLocal,
+    TextKey::AccountsStatusAuthenticated,
+    TextKey::AccountsStatusReauthRequired,
+    TextKey::AccountsStatusSignedOut,
+    TextKey::AccountsNoTokensNotice,
+    TextKey::QuotaCardTitle,
+    TextKey::QuotaUnlimited,
+    TextKey::QuotaNoAccount,
+    TextKey::FilesAccountLabel,
+    TextKey::FilesSharedDriveLabel,
+    TextKey::FilesMyDriveRoot,
+    TextKey::FilesSearchPlaceholder,
+    TextKey::FilesSearchLocal,
+    TextKey::FilesSearchRemote,
+    TextKey::FilesViewList,
+    TextKey::FilesViewGrid,
+    TextKey::FilesSortName,
+    TextKey::FilesSortModified,
+    TextKey::FilesSortSize,
+    TextKey::FilesSortType,
+    TextKey::FilesNewFolder,
+    TextKey::FilesUpload,
+    TextKey::FilesDownload,
+    TextKey::FilesRename,
+    TextKey::FilesMove,
+    TextKey::FilesCopy,
+    TextKey::FilesStar,
+    TextKey::FilesUnstar,
+    TextKey::FilesTrash,
+    TextKey::FilesRestore,
+    TextKey::FilesDeletePermanent,
+    TextKey::FilesConfirmPermanentDelete,
+    TextKey::FilesOpenBrowser,
+    TextKey::FilesExportWorkspace,
+    TextKey::FilesProperties,
+    TextKey::FilesRevisions,
+    TextKey::FilesSharing,
+    TextKey::FilesNoAccountHint,
+    TextKey::FilesEmptyFolder,
+    TextKey::FilesShortcutsHint,
+    TextKey::FilesAbuseConsentTitle,
+    TextKey::FilesAbuseConsentConfirm,
+    TextKey::FilesBrowserFallbackNotice,
+    TextKey::TransfersTabActive,
+    TextKey::TransfersTabQueued,
+    TextKey::TransfersTabCompleted,
+    TextKey::TransfersTabFailed,
+    TextKey::TransfersPauseAll,
+    TextKey::TransfersResumeAll,
+    TextKey::TransfersPause,
+    TextKey::TransfersResume,
+    TextKey::TransfersCancel,
+    TextKey::TransfersAggregateProgress,
+    TextKey::TransfersCurrentSpeed,
+    TextKey::TransfersBandwidthTitle,
+    TextKey::TransfersUploadLimit,
+    TextKey::TransfersDownloadLimit,
+    TextKey::TransfersApplyLimits,
+    TextKey::TransfersUnlimitedHint,
+    TextKey::TransfersEmpty,
+    TextKey::TransfersNetworkOffline,
+    TextKey::TransfersDirectionUpload,
+    TextKey::TransfersDirectionDownload,
+    TextKey::TransfersDirectionExport,
+    TextKey::SyncRootsTitle,
+    TextKey::SyncAddRootTitle,
+    TextKey::SyncLocalPathLabel,
+    TextKey::SyncRemoteFolderLabel,
+    TextKey::SyncModeMirror,
+    TextKey::SyncModeSelective,
+    TextKey::SyncSelectiveSubtreesLabel,
+    TextKey::SyncExcludeRulesLabel,
+    TextKey::SyncAddRootButton,
+    TextKey::SyncSaveConfigButton,
+    TextKey::SyncRemoveRootButton,
+    TextKey::SyncNowButton,
+    TextKey::SyncPauseAllButton,
+    TextKey::SyncResumeAllButton,
+    TextKey::SyncEmptyRoots,
+    TextKey::SyncConflictsTitle,
+    TextKey::SyncNoConflicts,
+    TextKey::SyncConflictOriginal,
+    TextKey::SyncConflictCopy,
+    TextKey::SyncConflictKeepBoth,
+    TextKey::SyncConflictKeepLocal,
+    TextKey::SyncConflictKeepRemote,
+    TextKey::SyncMassDeleteTitle,
+    TextKey::SyncMassDeleteWarning,
+    TextKey::SyncMassDeleteCheckbox,
+    TextKey::SyncMassDeleteCancelSafe,
+    TextKey::SyncMassDeleteConfirmAction,
+    TextKey::FilesPinOffline,
+    TextKey::FilesUnpinOffline,
+    TextKey::CacheUsageTitle,
+    TextKey::CacheMaxCapLabel,
+    TextKey::CachePinnedUsageLabel,
+    TextKey::CacheFreeDiskLabel,
+    TextKey::CacheEvictNowButton,
+    TextKey::OfflinePinnedListTitle,
+    TextKey::OfflineEmptyHint,
+    TextKey::OfflineRefreshPinnedButton,
+    TextKey::FuseSectionTitle,
+    TextKey::FuseMountButton,
+    TextKey::FuseUnmountButton,
+    TextKey::FuseMountedBadge,
+    TextKey::FuseUnmountedBadge,
+    TextKey::DesktopSectionTitle,
+    TextKey::DesktopAutostartToggle,
+    TextKey::DesktopNotificationsToggle,
+    TextKey::DesktopTrayToggle,
+];
+
+/// Translates `key` into the requested `Language`.
+pub const fn t(lang: Language, key: TextKey) -> &'static str {
+    match lang {
+        Language::En => translate_en(key),
+        Language::PtBr => translate_pt_br(key),
+    }
+}
+
+#[allow(clippy::too_many_lines, clippy::match_same_arms)]
+const fn translate_en(key: TextKey) -> &'static str {
+    match key {
+        TextKey::AppTitle => "CloneDrive",
+        TextKey::AppSubtitle => "Native Linux Drive Client",
+        TextKey::NavOverview => "Overview",
+        TextKey::NavMyFiles => "My Files",
+        TextKey::NavShared => "Shared",
+        TextKey::NavRecents => "Recents",
+        TextKey::NavStarred => "Starred",
+        TextKey::NavTrash => "Trash",
+        TextKey::NavTransfers => "Transfers",
+        TextKey::NavSync => "Sync & Mounts",
+        TextKey::NavAccounts => "Accounts",
+        TextKey::NavAccountsSettings => "Accounts & Settings",
+        TextKey::NavSettings => "Settings",
+        TextKey::DaemonConnected => "Daemon Connected",
+        TextKey::DaemonDisconnected => "Daemon Disconnected",
+        TextKey::DaemonPaused | TextKey::BadgePaused => "Paused",
+        TextKey::DaemonRunning => "Active",
+        TextKey::ActionRefresh => "Refresh",
+        TextKey::ActionPauseSync => "Pause Daemon",
+        TextKey::ActionResumeSync => "Resume Daemon",
+        TextKey::ActionRetryConnection => "Reconnect",
+        TextKey::BadgeSynced => "Synced",
+        TextKey::BadgeSyncing => "Syncing",
+        TextKey::BadgeOfflinePinned => "Offline Pinned",
+        TextKey::BadgeConflict => "Conflict",
+        TextKey::BadgeError => "Error",
+        TextKey::SettingsAppearance => "Appearance",
+        TextKey::SettingsLanguage => "Language",
+        TextKey::SettingsDesignGallery => "Design System Gallery",
+        TextKey::SettingsDiagnostics => "Runtime Diagnostics",
+        TextKey::ThemeAuto => "System (Auto)",
+        TextKey::ThemeLight => "Light",
+        TextKey::ThemeDark => "Dark",
+        TextKey::StageScheduledTitle => "Scheduled Capability",
+        TextKey::Stage02Notice => {
+            "OAuth 2.0 + PKCE login, BYOC/Personal mode setup, and Secret Service (oo7) isolation are scheduled for Stage 02."
+        }
+        TextKey::Stage03Notice => {
+            "Cloud file browsing, search, permissions, Workspace export, and Drive API v3 operations are scheduled for Stage 03."
+        }
+        TextKey::Stage04Notice => {
+            "Persistent resumable uploads/downloads, chunk recovery, and bandwidth throttling are scheduled for Stage 04."
+        }
+        TextKey::Stage05Notice => {
+            "ID-anchored 3-way bidirectional sync, conflict resolution, and FUSE3 virtual mounts are scheduled for Stages 05–07."
+        }
+        TextKey::OverviewDaemonCard => "Background Service (clonedrived)",
+        TextKey::OverviewArchitectureCard => "System Boundaries",
+        TextKey::OverviewReactiveCard => "Reactive Render Telemetry",
+        TextKey::MetricRepaintCount => "Frames Painted",
+        TextKey::MetricStartupMs => "Cold Startup",
+        TextKey::MetricAccountsLinked => "Linked Accounts",
+        TextKey::MetricDaemonVersion => "Daemon Version",
+        TextKey::KeyboardShortcutsHint => {
+            "Shortcuts: Ctrl+1..0 views · F5 refresh · Ctrl+, settings"
+        }
+        TextKey::AccountsLinkedTitle => "Linked Google Accounts",
+        TextKey::AccountsEmptyHint => {
+            "No Google accounts are linked yet. Enter your own Google Cloud Desktop Client ID and Client Secret below to sign in via your default browser."
+        }
+        TextKey::AccountsWizardTitle => "Connect Google Account (BYOC / Personal Mode)",
+        TextKey::AccountsConnectSubtitle => {
+            "Provide your own Google Cloud Desktop OAuth credentials. Signs in directly with Google OAuth 2.0 + PKCE (S256) via local 127.0.0.1 loopback with zero intermediary servers."
+        }
+        TextKey::AccountsModePersonal => "Personal / Testing Mode",
+        TextKey::AccountsModeByoc => "BYOC (Own Cloud Project)",
+        TextKey::AccountsTestingCaveat => {
+            "Testing Mode notice: Google expires External Testing refresh tokens after 7 days. Re-signing in preserves all local files and sync state."
+        }
+        TextKey::AccountsClientIdLabel => "OAuth Desktop Client ID",
+        TextKey::AccountsClientSecretLabel => {
+            "OAuth Client Secret (masked, stored in Secret Service)"
+        }
+        TextKey::AccountsSignInButton => "Sign in with Google Browser",
+        TextKey::AccountsSigningIn => "Waiting for browser authorization on 127.0.0.1...",
+        TextKey::AccountsRemoveButton => "Sign out / Remove",
+        TextKey::AccountsConfirmRemove => "Confirm Removal",
+        TextKey::AccountsCancelButton => "Cancel",
+        TextKey::AccountsRevokeRemote => "Revoke token at Google",
+        TextKey::AccountsPurgeLocal => "Delete isolated local cache & state DB",
+        TextKey::AccountsStatusAuthenticated => "Authenticated",
+        TextKey::AccountsStatusReauthRequired => "Re-auth Required",
+        TextKey::AccountsStatusSignedOut => "Signed Out",
+        TextKey::AccountsNoTokensNotice => {
+            "Tokens are stored exclusively in Linux Secret Service (oo7) and never written to disk in plaintext or returned over D-Bus."
+        }
+        TextKey::QuotaCardTitle => "Cloud Storage Quota",
+        TextKey::QuotaUnlimited => "Unlimited storage plan",
+        TextKey::QuotaNoAccount => "Link a Google account to view cloud storage quota.",
+        TextKey::FilesAccountLabel => "Account",
+        TextKey::FilesSharedDriveLabel => "Drive",
+        TextKey::FilesMyDriveRoot => "My Drive",
+        TextKey::FilesSearchPlaceholder => "Search files (Ctrl+F)...",
+        TextKey::FilesSearchLocal => "Local cache",
+        TextKey::FilesSearchRemote => "Remote Drive",
+        TextKey::FilesViewList => "List",
+        TextKey::FilesViewGrid => "Grid",
+        TextKey::FilesSortName => "Name",
+        TextKey::FilesSortModified => "Modified",
+        TextKey::FilesSortSize => "Size",
+        TextKey::FilesSortType => "Type",
+        TextKey::FilesNewFolder => "New Folder",
+        TextKey::FilesUpload => "Upload",
+        TextKey::FilesDownload => "Download",
+        TextKey::FilesRename => "Rename",
+        TextKey::FilesMove => "Move",
+        TextKey::FilesCopy => "Copy",
+        TextKey::FilesStar => "Star",
+        TextKey::FilesUnstar => "Unstar",
+        TextKey::FilesTrash => "Move to Trash",
+        TextKey::FilesRestore => "Restore",
+        TextKey::FilesDeletePermanent => "Delete Permanently",
+        TextKey::FilesConfirmPermanentDelete => {
+            "Permanently delete this item from Trash? This action cannot be undone."
+        }
+        TextKey::FilesOpenBrowser => "Open in Browser",
+        TextKey::FilesExportWorkspace => "Export",
+        TextKey::FilesProperties => "Properties",
+        TextKey::FilesRevisions => "Revisions",
+        TextKey::FilesSharing => "Sharing",
+        TextKey::FilesNoAccountHint => {
+            "No Google account is linked yet. Open the Accounts view (Ctrl+9) to sign in."
+        }
+        TextKey::FilesEmptyFolder => "No files found in this view.",
+        TextKey::FilesShortcutsHint => {
+            "Keys: Up/Down select · Enter open · Backspace up · Ctrl+F search · F2 rename · Del trash · Ctrl+Shift+N new folder"
+        }
+        TextKey::FilesAbuseConsentTitle => "Malware / Abuse Warning",
+        TextKey::FilesAbuseConsentConfirm => "Download Anyway (Acknowledge Risk)",
+        TextKey::FilesBrowserFallbackNotice => {
+            "Google server export limits prevented API export. You can open this document in your browser to export natively."
+        }
+        TextKey::TransfersTabActive => "Active",
+        TextKey::TransfersTabQueued => "Queued",
+        TextKey::TransfersTabCompleted => "Completed",
+        TextKey::TransfersTabFailed => "Failed",
+        TextKey::TransfersPauseAll => "Pause All",
+        TextKey::TransfersResumeAll => "Resume All",
+        TextKey::TransfersPause => "Pause",
+        TextKey::TransfersResume => "Resume",
+        TextKey::TransfersCancel => "Cancel",
+        TextKey::TransfersAggregateProgress => "Aggregate Progress",
+        TextKey::TransfersCurrentSpeed => "Current Speed",
+        TextKey::TransfersBandwidthTitle => "Bandwidth Limits",
+        TextKey::TransfersUploadLimit => "Upload limit (KiB/s)",
+        TextKey::TransfersDownloadLimit => "Download limit (KiB/s)",
+        TextKey::TransfersApplyLimits => "Apply Limits",
+        TextKey::TransfersUnlimitedHint => "0 = unlimited (takes effect immediately)",
+        TextKey::TransfersEmpty => "No transfers in this tab.",
+        TextKey::TransfersNetworkOffline => "Network offline (NetworkManager) — transfers paused",
+        TextKey::TransfersDirectionUpload => "Upload",
+        TextKey::TransfersDirectionDownload => "Download",
+        TextKey::TransfersDirectionExport => "Export",
+        TextKey::SyncRootsTitle => "Mirrored & Selective Sync Folders",
+        TextKey::SyncAddRootTitle => "Add Sync Folder",
+        TextKey::SyncLocalPathLabel => "Local folder path",
+        TextKey::SyncRemoteFolderLabel => "Remote folder ID",
+        TextKey::SyncModeMirror => "Full Mirror",
+        TextKey::SyncModeSelective => "Selective Subtrees",
+        TextKey::SyncSelectiveSubtreesLabel => {
+            "Selected subtrees (comma-separated, deselecting never deletes cloud)"
+        }
+        TextKey::SyncExcludeRulesLabel => "Exclude rules (.clonedriveignore, one pattern per line)",
+        TextKey::SyncAddRootButton => "Add Sync Root",
+        TextKey::SyncSaveConfigButton => "Save Rules",
+        TextKey::SyncRemoveRootButton => "Unlink Folder",
+        TextKey::SyncNowButton => "Sync Now",
+        TextKey::SyncPauseAllButton => "Pause Sync",
+        TextKey::SyncResumeAllButton => "Resume Sync",
+        TextKey::SyncEmptyRoots => {
+            "No sync folders configured yet. Add a local folder above to start bidirectional sync."
+        }
+        TextKey::SyncConflictsTitle => "Conflict Resolver",
+        TextKey::SyncNoConflicts => "No unresolved sync conflicts.",
+        TextKey::SyncConflictOriginal => "Original path",
+        TextKey::SyncConflictCopy => "Preserved conflict copy",
+        TextKey::SyncConflictKeepBoth => "Keep Both",
+        TextKey::SyncConflictKeepLocal => "Keep Original",
+        TextKey::SyncConflictKeepRemote => "Keep Copy",
+        TextKey::SyncMassDeleteTitle => "Mass-Deletion Safety Gate Triggered",
+        TextKey::SyncMassDeleteWarning => {
+            "Sync paused automatically because this batch exceeds the mass-deletion safety threshold (>50 files or >20% of tracked files). Remote deletions go to Google Drive Trash."
+        }
+        TextKey::SyncMassDeleteCheckbox => {
+            "I reviewed the affected files and explicitly authorize propagating these deletions"
+        }
+        TextKey::SyncMassDeleteCancelSafe => "Cancel & Keep Files (Safe Default)",
+        TextKey::SyncMassDeleteConfirmAction => "Confirm Deletions",
+        TextKey::FilesPinOffline => "Make available offline",
+        TextKey::FilesUnpinOffline => "Remove offline pin",
+        TextKey::CacheUsageTitle => "Local Cache & Offline Availability",
+        TextKey::CacheMaxCapLabel => "Cache ceiling (unpinned)",
+        TextKey::CachePinnedUsageLabel => "Pinned offline",
+        TextKey::CacheFreeDiskLabel => "Free disk space",
+        TextKey::CacheEvictNowButton => "Clean unpinned cache",
+        TextKey::OfflinePinnedListTitle => "Pinned Offline Items",
+        TextKey::OfflineEmptyHint => {
+            "No files pinned for offline access yet. Pin files or folders in My Files or via CLI."
+        }
+        TextKey::OfflineRefreshPinnedButton => "Check for updates",
+        TextKey::FuseSectionTitle => "Virtual Drive (FUSE3)",
+        TextKey::FuseMountButton => "Mount Virtual Drive",
+        TextKey::FuseUnmountButton => "Unmount",
+        TextKey::FuseMountedBadge => "Mounted",
+        TextKey::FuseUnmountedBadge => "Unmounted",
+        TextKey::DesktopSectionTitle => "Linux Desktop Integration",
+        TextKey::DesktopAutostartToggle => {
+            "Start background daemon on login (systemd --user / XDG)"
+        }
+        TextKey::DesktopNotificationsToggle => {
+            "Desktop notifications for conflicts & critical alerts"
+        }
+        TextKey::DesktopTrayToggle => "Optional system tray icon (StatusNotifierItem)",
+    }
+}
+
+#[allow(clippy::too_many_lines, clippy::match_same_arms)]
+const fn translate_pt_br(key: TextKey) -> &'static str {
+    match key {
+        TextKey::AppTitle => "CloneDrive",
+        TextKey::AppSubtitle => "Cliente Nativo Linux para Google Drive",
+        TextKey::NavOverview => "Visão geral",
+        TextKey::NavMyFiles => "Meus arquivos",
+        TextKey::NavShared => "Compartilhados",
+        TextKey::NavRecents => "Recentes",
+        TextKey::NavStarred => "Favoritos",
+        TextKey::NavTrash => "Lixeira",
+        TextKey::NavTransfers => "Transferências",
+        TextKey::NavSync => "Sincronização",
+        TextKey::NavAccounts => "Contas",
+        TextKey::NavAccountsSettings => "Contas e ajustes",
+        TextKey::NavSettings => "Configurações",
+        TextKey::DaemonConnected => "Daemon conectado",
+        TextKey::DaemonDisconnected => "Daemon desconectado",
+        TextKey::DaemonPaused | TextKey::BadgePaused => "Pausado",
+        TextKey::DaemonRunning => "Ativo",
+        TextKey::ActionRefresh => "Atualizar",
+        TextKey::ActionPauseSync => "Pausar daemon",
+        TextKey::ActionResumeSync => "Retomar daemon",
+        TextKey::ActionRetryConnection => "Reconectar",
+        TextKey::BadgeSynced => "Sincronizado",
+        TextKey::BadgeSyncing => "Sincronizando",
+        TextKey::BadgeOfflinePinned => "Offline fixado",
+        TextKey::BadgeConflict => "Conflito",
+        TextKey::BadgeError => "Erro",
+        TextKey::SettingsAppearance => "Aparência",
+        TextKey::SettingsLanguage => "Idioma",
+        TextKey::SettingsDesignGallery => "Galeria do Design System",
+        TextKey::SettingsDiagnostics => "Diagnóstico de execução",
+        TextKey::ThemeAuto => "Sistema (Automático)",
+        TextKey::ThemeLight => "Claro",
+        TextKey::ThemeDark => "Escuro",
+        TextKey::StageScheduledTitle => "Funcionalidade planejada",
+        TextKey::Stage02Notice => {
+            "Login OAuth 2.0 + PKCE, assistente BYOC/Modo Pessoal e isolamento via Secret Service (oo7) estão previstos para a Etapa 02."
+        }
+        TextKey::Stage03Notice => {
+            "Navegação em nuvem, busca, permissões, exportação Google Workspace e cliente Drive API v3 estão previstos para a Etapa 03."
+        }
+        TextKey::Stage04Notice => {
+            "Fila persistente de uploads/downloads retomáveis, recuperação de chunks e limite de banda estão previstos para a Etapa 04."
+        }
+        TextKey::Stage05Notice => {
+            "Sincronização bidirecional 3-way, resolução de conflitos e montagem virtual FUSE3 estão previstos para as Etapas 05–07."
+        }
+        TextKey::OverviewDaemonCard => "Serviço em segundo plano (clonedrived)",
+        TextKey::OverviewArchitectureCard => "Fronteiras da arquitetura",
+        TextKey::OverviewReactiveCard => "Telemetria de renderização reativa",
+        TextKey::MetricRepaintCount => "Quadros renderizados",
+        TextKey::MetricStartupMs => "Arranque frio",
+        TextKey::MetricAccountsLinked => "Contas vinculadas",
+        TextKey::MetricDaemonVersion => "Versão do daemon",
+        TextKey::KeyboardShortcutsHint => {
+            "Atalhos: Ctrl+1..0 visões · F5 atualizar · Ctrl+, configurações"
+        }
+        TextKey::AccountsLinkedTitle => "Contas Google vinculadas",
+        TextKey::AccountsEmptyHint => {
+            "Nenhuma conta Google vinculada ainda. Informe abaixo o seu próprio Client ID e Client Secret Desktop do Google Cloud para entrar pelo navegador padrão."
+        }
+        TextKey::AccountsWizardTitle => "Conectar conta Google (BYOC / Modo Pessoal)",
+        TextKey::AccountsConnectSubtitle => {
+            "Use suas próprias credenciais Desktop do Google Cloud. Login direto via Google OAuth 2.0 + PKCE (S256) com callback local em 127.0.0.1 e sem servidores intermediários."
+        }
+        TextKey::AccountsModePersonal => "Modo Pessoal / Testing",
+        TextKey::AccountsModeByoc => "BYOC (Projeto próprio)",
+        TextKey::AccountsTestingCaveat => {
+            "Aviso do Modo Testing: o Google expira tokens de atualização após 7 dias em projetos External Testing. Entrar novamente preserva todos os arquivos locais."
+        }
+        TextKey::AccountsClientIdLabel => "Client ID OAuth Desktop",
+        TextKey::AccountsClientSecretLabel => {
+            "Client Secret OAuth (mascarado, salvo no Secret Service)"
+        }
+        TextKey::AccountsSignInButton => "Entrar com o navegador Google",
+        TextKey::AccountsSigningIn => "Aguardando autorização do navegador em 127.0.0.1...",
+        TextKey::AccountsRemoveButton => "Desconectar / Remover",
+        TextKey::AccountsConfirmRemove => "Confirmar remoção",
+        TextKey::AccountsCancelButton => "Cancelar",
+        TextKey::AccountsRevokeRemote => "Revogar token no Google",
+        TextKey::AccountsPurgeLocal => "Apagar cache e banco local isolado",
+        TextKey::AccountsStatusAuthenticated => "Autenticado",
+        TextKey::AccountsStatusReauthRequired => "Reautenticação necessária",
+        TextKey::AccountsStatusSignedOut => "Desconectado",
+        TextKey::AccountsNoTokensNotice => {
+            "Tokens são guardados exclusivamente no Secret Service Linux (oo7) e nunca em texto plano no disco ou trafegados de volta no D-Bus."
+        }
+        TextKey::QuotaCardTitle => "Cota de armazenamento na nuvem",
+        TextKey::QuotaUnlimited => "Plano sem limite fixo",
+        TextKey::QuotaNoAccount => {
+            "Vincule uma conta Google para visualizar a cota de armazenamento."
+        }
+        TextKey::FilesAccountLabel => "Conta",
+        TextKey::FilesSharedDriveLabel => "Drive",
+        TextKey::FilesMyDriveRoot => "Meu Drive",
+        TextKey::FilesSearchPlaceholder => "Buscar arquivos (Ctrl+F)...",
+        TextKey::FilesSearchLocal => "Cache local",
+        TextKey::FilesSearchRemote => "Drive remoto",
+        TextKey::FilesViewList => "Lista",
+        TextKey::FilesViewGrid => "Grade",
+        TextKey::FilesSortName => "Nome",
+        TextKey::FilesSortModified => "Modificado",
+        TextKey::FilesSortSize => "Tamanho",
+        TextKey::FilesSortType => "Tipo",
+        TextKey::FilesNewFolder => "Nova pasta",
+        TextKey::FilesUpload => "Enviar",
+        TextKey::FilesDownload => "Baixar",
+        TextKey::FilesRename => "Renomear",
+        TextKey::FilesMove => "Mover",
+        TextKey::FilesCopy => "Copiar",
+        TextKey::FilesStar => "Favoritar",
+        TextKey::FilesUnstar => "Desfavoritar",
+        TextKey::FilesTrash => "Mover para Lixeira",
+        TextKey::FilesRestore => "Restaurar",
+        TextKey::FilesDeletePermanent => "Excluir permanentemente",
+        TextKey::FilesConfirmPermanentDelete => {
+            "Excluir permanentemente este item da Lixeira? Esta ação não pode ser desfeita."
+        }
+        TextKey::FilesOpenBrowser => "Abrir no navegador",
+        TextKey::FilesExportWorkspace => "Exportar",
+        TextKey::FilesProperties => "Propriedades",
+        TextKey::FilesRevisions => "Revisões",
+        TextKey::FilesSharing => "Compartilhamento",
+        TextKey::FilesNoAccountHint => {
+            "Nenhuma conta Google vinculada ainda. Abra a visão Contas (Ctrl+9) para entrar."
+        }
+        TextKey::FilesEmptyFolder => "Nenhum arquivo encontrado nesta visão.",
+        TextKey::FilesShortcutsHint => {
+            "Atalhos: Setas selecionar · Enter abrir · Backspace voltar · Ctrl+F buscar · F2 renomear · Del lixeira · Ctrl+Shift+N nova pasta"
+        }
+        TextKey::FilesAbuseConsentTitle => "Aviso de arquivo sinalizado (Malware/Abuso)",
+        TextKey::FilesAbuseConsentConfirm => "Baixar mesmo assim (Reconhecer risco)",
+        TextKey::FilesBrowserFallbackNotice => {
+            "Os limites de exportação do servidor Google impediram a exportação via API. Abra o documento no navegador para exportar nativamente."
+        }
+        TextKey::TransfersTabActive => "Ativas",
+        TextKey::TransfersTabQueued => "Na fila",
+        TextKey::TransfersTabCompleted => "Concluídas",
+        TextKey::TransfersTabFailed => "Com erro",
+        TextKey::TransfersPauseAll => "Pausar todas",
+        TextKey::TransfersResumeAll => "Retomar todas",
+        TextKey::TransfersPause => "Pausar",
+        TextKey::TransfersResume => "Retomar",
+        TextKey::TransfersCancel => "Cancelar",
+        TextKey::TransfersAggregateProgress => "Progresso agregado",
+        TextKey::TransfersCurrentSpeed => "Velocidade atual",
+        TextKey::TransfersBandwidthTitle => "Limites de banda",
+        TextKey::TransfersUploadLimit => "Limite de upload (KiB/s)",
+        TextKey::TransfersDownloadLimit => "Limite de download (KiB/s)",
+        TextKey::TransfersApplyLimits => "Aplicar limites",
+        TextKey::TransfersUnlimitedHint => "0 = ilimitado (efeito imediato)",
+        TextKey::TransfersEmpty => "Nenhuma transferência nesta aba.",
+        TextKey::TransfersNetworkOffline => {
+            "Rede offline (NetworkManager) — transferências pausadas"
+        }
+        TextKey::TransfersDirectionUpload => "Upload",
+        TextKey::TransfersDirectionDownload => "Download",
+        TextKey::TransfersDirectionExport => "Exportação",
+        TextKey::SyncRootsTitle => "Pastas sincronizadas (Espelho e Seletivo)",
+        TextKey::SyncAddRootTitle => "Adicionar pasta de sincronização",
+        TextKey::SyncLocalPathLabel => "Caminho local da pasta",
+        TextKey::SyncRemoteFolderLabel => "ID da pasta remota",
+        TextKey::SyncModeMirror => "Espelho completo",
+        TextKey::SyncModeSelective => "Subárvores seletivas",
+        TextKey::SyncSelectiveSubtreesLabel => {
+            "Subárvores selecionadas (separadas por vírgula; desmarcar nunca apaga na nuvem)"
+        }
+        TextKey::SyncExcludeRulesLabel => {
+            "Regras de exclusão (.clonedriveignore, um padrão por linha)"
+        }
+        TextKey::SyncAddRootButton => "Adicionar pasta",
+        TextKey::SyncSaveConfigButton => "Salvar regras",
+        TextKey::SyncRemoveRootButton => "Desvincular pasta",
+        TextKey::SyncNowButton => "Sincronizar agora",
+        TextKey::SyncPauseAllButton => "Pausar sync",
+        TextKey::SyncResumeAllButton => "Retomar sync",
+        TextKey::SyncEmptyRoots => {
+            "Nenhuma pasta de sincronização configurada ainda. Adicione uma pasta local acima para iniciar o sync bidirecional."
+        }
+        TextKey::SyncConflictsTitle => "Resolvedor de Conflitos",
+        TextKey::SyncNoConflicts => "Nenhum conflito de sincronização pendente.",
+        TextKey::SyncConflictOriginal => "Arquivo original",
+        TextKey::SyncConflictCopy => "Cópia de conflito preservada",
+        TextKey::SyncConflictKeepBoth => "Manter ambos",
+        TextKey::SyncConflictKeepLocal => "Manter original",
+        TextKey::SyncConflictKeepRemote => "Manter cópia",
+        TextKey::SyncMassDeleteTitle => "Trava de Segurança contra Exclusão em Massa",
+        TextKey::SyncMassDeleteWarning => {
+            "A sincronização foi pausada automaticamente porque este lote excede o limite de segurança (>50 arquivos ou >20% da raiz). Exclusões remotas vão para a Lixeira do Google Drive."
+        }
+        TextKey::SyncMassDeleteCheckbox => {
+            "Revisei os arquivos afetados e autorizo explicitamente propagar estas exclusões"
+        }
+        TextKey::SyncMassDeleteCancelSafe => "Cancelar e manter arquivos (Padrão seguro)",
+        TextKey::SyncMassDeleteConfirmAction => "Confirmar exclusões",
+        TextKey::FilesPinOffline => "Disponibilizar offline",
+        TextKey::FilesUnpinOffline => "Remover fixação offline",
+        TextKey::CacheUsageTitle => "Cache Local e Disponibilidade Offline",
+        TextKey::CacheMaxCapLabel => "Teto do cache (não fixados)",
+        TextKey::CachePinnedUsageLabel => "Fixados offline",
+        TextKey::CacheFreeDiskLabel => "Espaço livre em disco",
+        TextKey::CacheEvictNowButton => "Limpar cache não fixado",
+        TextKey::OfflinePinnedListTitle => "Itens Fixados Offline",
+        TextKey::OfflineEmptyHint => {
+            "Nenhum arquivo fixado para acesso offline ainda. Fixe arquivos ou pastas em Meus arquivos ou via CLI."
+        }
+        TextKey::OfflineRefreshPinnedButton => "Verificar atualizações",
+        TextKey::FuseSectionTitle => "Unidade Virtual (FUSE3)",
+        TextKey::FuseMountButton => "Montar Unidade Virtual",
+        TextKey::FuseUnmountButton => "Desmontar",
+        TextKey::FuseMountedBadge => "Montado",
+        TextKey::FuseUnmountedBadge => "Desmontado",
+        TextKey::DesktopSectionTitle => "Integração com Desktop Linux",
+        TextKey::DesktopAutostartToggle => {
+            "Iniciar daemon em segundo plano no login (systemd --user / XDG)"
+        }
+        TextKey::DesktopNotificationsToggle => {
+            "Notificações nativas para conflitos e alertas críticos"
+        }
+        TextKey::DesktopTrayToggle => "Ícone opcional na bandeja do sistema (StatusNotifierItem)",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_keys_have_non_empty_en_and_pt_br_translations() {
+        for &key in ALL_TEXT_KEYS {
+            let en = t(Language::En, key);
+            let pt = t(Language::PtBr, key);
+            assert_ne!(en.trim(), "", "missing EN translation for {key:?}");
+            assert_ne!(pt.trim(), "", "missing PT-BR translation for {key:?}");
+        }
+        assert_ne!(
+            t(Language::En, TextKey::NavOverview),
+            t(Language::PtBr, TextKey::NavOverview)
+        );
+    }
+
+    #[test]
+    fn parses_language_tags() {
+        assert_eq!(Language::parse_tag("pt_BR.UTF-8"), Some(Language::PtBr));
+        assert_eq!(Language::parse_tag("pt-br"), Some(Language::PtBr));
+        assert_eq!(Language::parse_tag("en_US.UTF-8"), Some(Language::En));
+        assert_eq!(Language::parse_tag("fr_FR"), None);
+    }
+}

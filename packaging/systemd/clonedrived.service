@@ -1,0 +1,24 @@
+[Unit]
+Description=CloneDrive Headless Google Drive Daemon for Linux
+Documentation=https://github.com/enthonyaraujo/clonedrive
+After=graphical-session-pre.target dbus.service network-online.target
+PartOf=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.clonedrive.Daemon1
+ExecStart=/usr/bin/clonedrived
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+KillMode=mixed
+UMask=0077
+# Compatible with unprivileged /dev/fuse + setuid fusermount3 (NoNewPrivileges intentionally omitted).
+LockPersonality=yes
+RestrictRealtime=yes
+MemoryDenyWriteExecute=yes
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

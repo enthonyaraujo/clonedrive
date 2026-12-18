@@ -1,0 +1,32 @@
+[package]
+name = "clonedrive-desktop"
+description = "Native egui/eframe Linux GUI client (clonedrive-gui) communicating strictly over D-Bus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "clonedrive-gui"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# Optional accessibility tree integration; benchmarked empirically in Stage 01 (H-03).
+accesskit = ["eframe/accesskit"]
+
+[dependencies]
+# Hard architectural boundary: desktop MUST depend ONLY on core and ipc from the workspace.
+anyhow.workspace = true
+eframe.workspace = true
+egui.workspace = true
+futures-core.workspace = true
+clonedrive-core.workspace = true
+clonedrive-ipc.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+zbus.workspace = true

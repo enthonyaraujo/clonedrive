@@ -1,0 +1,88 @@
+# CloneDrive User Guide (Linux)
+
+**CloneDrive** is a native, unprivileged Linux client for Google Drive built in Rust (`clonedrived`, `clonedrive-gui`, `clonedrive-cli`). It communicates directly with official Google OAuth 2.0 and Google Drive API v3 endpoints over HTTPS/TLS with no intermediary servers, no Electron/WebView runtime, and zero root privileges required at runtime.
+
+---
+
+## 1. Architecture & Background Daemon (`clonedrived`)
+
+CloneDrive separates background orchestration from the desktop interface:
+- **`clonedrived`** runs headlessly as a `systemd --user` service (or XDG autostart entry), managing OAuth token refresh, encrypted Secret Service (`oo7`) credentials, SQLite WAL state, resumable transfers, bidirectional folder sync, and FUSE3 virtual mounts.
+- **`clonedrive-gui`** is a lightweight native `egui`/`eframe` desktop app communicating strictly over session D-Bus (`org.clonedrive.*`). Closing `clonedrive-gui` **never** stops syncing, active transfers, or mounted FUSE3 drives.
+- **`clonedrive-cli`** provides complete scriptable automation (`--json`), shell completions (`bash`, `zsh`, `fish`), and offline diagnostics (`doctor`).
+
+### Enabling Automatic Startup on Login
+- **GUI:** Open **Settings -> Linux Desktop Integration** and toggle **Start background daemon on login**.
+- **CLI:**
+  ```bash
+  clonedrive-cli autostart enable
+  clonedrive-cli autostart status --json
+  ```
+- **Manual `systemd --user` installation:**
+  ```bash
+  install -Dm644 packaging/systemd/clonedrived.service ~/.config/systemd/user/clonedrived.service
+  install -Dm644 packaging/dbus/org.clonedrive.Daemon1.service ~/.local/share/dbus-1/services/org.clonedrive.Daemon1.service
+  systemctl --user daemon-reload
+  systemctl --user enable --now clonedrived.service
+  ```
+
+---
+
+## 2. Linking a Google Account (BYOC & Personal Mode)
+
+CloneDrive supports multiple strictly isolated Google accounts (separate `0700` state/cache directories, SQLite WAL databases, Secret Service entries, API pacers, and FUSE mountpoints), with each user providing their own Google Cloud Desktop OAuth credentials:
+
+1. Create a Desktop OAuth Client ID and Client Secret in Google Cloud Console (see [docs/security/OAUTH_BYOC_GUIDE.md](security/OAUTH_BYOC_GUIDE.md)).
+2. Open **Accounts** (`Ctrl+9`) in `clonedrive-gui` (or run `clonedrive-cli auth login --mode byoc --client-id <CLIENT_ID> --client-secret-env <ENV_VAR>`), paste your **Client ID** and **Client Secret**, and click **Sign in with Google Browser**.
+3. Complete the browser OAuth 2.0 + PKCE (`S256`) loopback sign-in on `127.0.0.1`.
+4. Tokens are persisted exclusively inside your Linux Freedesktop Secret Service (`oo7` / GNOME Keyring / KWallet). CloneDrive fails closed and never writes plaintext OAuth tokens to disk.
+
+> **Testing Mode Caveat:** Personal Google Cloud apps left in External `Testing` status expire refresh tokens after 7 days. CloneDrive surfaces a clear re-authentication alert without deleting any local files or sync state.
+
+---
+
+## 3. Cloud File Manager & Google Workspace Documents
+
+- Browse **My Files**, **Shared Drives**, **Shared**, **Recents**, **Starred**, and **Trash** directly inside `clonedrive-gui` or via `clonedrive-cli ls` / `search`.
+- **Binary files** support resumable chunked upload/download with streaming SHA-256/MD5 verification and bandwidth limits.
+- **Google Workspace documents** (Docs, Sheets, Slides, Drawings, Forms) have no binary content on Google's servers:
+  - Export up to 10 MiB via `files.export` (plus best-effort streaming `exportLinks` fallback with HTML redirect detection and byte-cap guard).
+  - Open directly in your default browser via validated `https://docs.google.com/...` URLs (`T-E03`).
+- **Trash-First Safety:** Deleting files moves them to Google Drive Trash (`trashed = true`). Permanent deletion (`files.delete`) is only available through explicit confirmed Trash emptying.
+
+---
+
+## 4. Bidirectional Folder Sync & Conflict Safety
+
+Configure one or more local sync roots under **Sync & Mounts** (or `clonedrive-cli sync roots add`):
+- **Mirror or Selective Subtree Sync:** Deselecting a remote folder removes only its local mirror copy — it **never** deletes files from Google Drive (`SYNC-02`).
+- **Exclusion Rules (`.clonedriveignore`):** Standard `.gitignore`-style patterns plus safe defaults excluding editor swap/temp files.
+- **Two-Stage Conflict Defense (`T-T03`):** CloneDrive never silently overwrites concurrent edits. Both pre-flight `headRevisionId` checks and post-upload `revisions.list` lineage checks preserve conflicting versions deterministically and surface guided resolution (**Keep Both**, **Keep Local**, **Keep Remote**) in GUI and CLI.
+- **Mass-Deletion Circuit Breaker (`T-D01`):** Any single batch deleting `> 50` files or `> 20%` of a sync root halts automatically until explicitly confirmed.
+
+---
+
+## 5. Offline Pinning & Bounded Local Cache
+
+- Pin individual files or entire folders recursively for guaranteed zero-network offline availability via **My Files -> Pin for Offline** or `clonedrive-cli offline pin <file_id>`.
+- Configure cache limits (`max_cache_bytes`, `min_free_space_bytes`) in **Settings** or `clonedrive-cli config set`.
+- Two-phase LRU eviction strictly protects pinned files (`pinned=1`), unsynced dirty edits (`dirty=1`), and open FUSE file handles.
+
+---
+
+## 6. Virtual Drive (FUSE3 — Unprivileged)
+
+Mount your entire Google Drive at `~/Google Drive/<account>/` without root privileges (`fuser` + `fusermount3`, `0700`, owner-only ACL):
+- **Mount / Unmount:** Use **Settings -> Virtual Drive (FUSE3)** or `clonedrive-cli mount mount` / `clonedrive-cli mount unmount`.
+- **On-Demand Streaming:** Opening large files streams only requested byte ranges (`1 MiB -> 32 MiB` adaptive prefetch with sparse disk allocation).
+- **Workspace Stubs (`.gdoc`, `.gsheet`, `.gslides`):** Double-clicking a stub in Nautilus/Dolphin/Thunar invokes `org.clonedrive.WorkspaceOpener.desktop` (`clonedrive-cli open-stub %f`), which strictly validates the HTTPS URL before launching your browser.
+- **Safe Write-Back (Phase 07b RW):** Local edits stage to `dirty=1` blobs at native disk speed, upload after a short debounce with 2-stage TOCTOU conflict defense, support `unlink`-while-open and editor atomic safe-saves (LibreOffice, Vim, VS Code), and move deletions to Drive Trash.
+- **Crash & Suspend Recovery:** Stale `ENOTCONN` mounts inside CloneDrive's managed directory are safely cleaned on daemon boot (`fusermount3 -uz`), and `logind` `PrepareForSleep` suspends/checkpoints WAL before sleep and polls `changes.list` immediately on wake.
+
+---
+
+## 7. Desktop Notifications, Optional Tray & Troubleshooting
+
+- **Desktop Notifications:** Critical alerts (conflicts, mass-delete halt, OAuth reauth, low disk space) appear natively via `org.freedesktop.Notifications` without exposing file contents or secrets.
+- **Optional System Tray (SNI):** Automatically activates when a `StatusNotifierWatcher` is available (KDE Plasma, Waybar, or GNOME with AppIndicator). On vanilla GNOME without AppIndicator, CloneDrive degrades cleanly with zero errors — open the app anytime from the Activities launcher or notifications.
+- **Offline Diagnostics:** Run `clonedrive-cli doctor` (or `clonedrive-cli --json doctor`) at any time — even when `clonedrived` is stopped — to inspect XDG permissions, `config.toml`, SQLite WAL integrity, `storage_journal`, `inotify` limits, `/dev/fuse`, and Secret Service availability.

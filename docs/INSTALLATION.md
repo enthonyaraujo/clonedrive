@@ -1,0 +1,152 @@
+# Installation, Upgrade & Uninstallation Guide
+
+**Project:** CloneDrive (Native Linux Google Drive Client in Rust)  
+**Supported Platforms:** Fedora Linux (RPM / COPR), Ubuntu & Debian (DEB), Arch Linux (AUR), and Source Build  
+**Runtime Privileges:** **Zero root privileges required at runtime** (runs strictly as your unprivileged Linux user session).
+
+---
+
+## 1. Prerequisites (All Distributions)
+
+- **Linux Kernel FUSE3:** `/dev/fuse` and `fusermount3` (`fuse3` package — installed automatically by native packages).
+- **Session Secret Service:** `gnome-keyring` (GNOME) or `kwallet` (KDE Plasma) providing `org.freedesktop.secrets` for encrypted OAuth token storage (`oo7`). CloneDrive fails closed if Secret Service is unavailable and never stores plaintext tokens on disk.
+- **Session D-Bus & Desktop:** Wayland or X11/XWayland desktop session.
+
+---
+
+## 2. Fedora Linux (RPM — Primary Target)
+
+### Install / Upgrade from Release RPM
+
+```bash
+# Verify package integrity before installing
+sha256sum -c clonedrive-1.0.0-1.fc45.x86_64.rpm.sha256
+
+# Clean install or in-place upgrade
+sudo dnf install ./clonedrive-1.0.0-1.fc45.x86_64.rpm
+```
+
+### Build RPM Locally from Source
+
+```bash
+./packaging/rpm/build-rpm.sh 1.0.0 dist
+sudo dnf install ./dist/clonedrive-1.0.0-1.*.rpm
+```
+
+### Uninstall (Fedora)
+
+```bash
+systemctl --user disable --now clonedrived.service || true
+sudo dnf remove clonedrive
+```
+
+---
+
+## 3. Ubuntu & Debian (DEB)
+
+### Install / Upgrade from Release DEB
+
+```bash
+# Verify package integrity before installing
+sha256sum -c clonedrive_1.0.0-1_amd64.deb.sha256
+
+# Clean install or upgrade (automatically pulls fuse3 & shared-mime-info)
+sudo apt install ./clonedrive_1.0.0-1_amd64.deb
+```
+
+### Build DEB Locally from Source
+
+```bash
+./packaging/deb/build-deb.sh 1.0.0 dist
+sudo apt install ./dist/clonedrive_1.0.0-1_amd64.deb
+```
+
+### Uninstall (Ubuntu / Debian)
+
+```bash
+systemctl --user disable --now clonedrived.service || true
+sudo apt remove clonedrive
+# Or remove package metadata completely:
+sudo apt purge clonedrive
+```
+
+---
+
+## 4. Arch Linux (AUR)
+
+### Install / Upgrade via `PKGBUILD`
+
+```bash
+cd packaging/aur
+makepkg -si
+```
+
+Or with an AUR helper once published:
+
+```bash
+paru -S clonedrive
+# or
+yay -S clonedrive
+```
+
+### Uninstall (Arch Linux)
+
+```bash
+systemctl --user disable --now clonedrived.service || true
+sudo pacman -Rns clonedrive
+```
+
+---
+
+## 5. Building from Source (Any Linux Distro)
+
+```bash
+cargo build --release --locked --bins
+```
+
+Produced binaries under `target/release/`:
+- `clonedrived` — headless background daemon
+- `clonedrive-gui` — native `egui`/`eframe` desktop GUI
+- `clonedrive-cli` — CLI client and offline `doctor`
+
+---
+
+## 6. Post-Install Setup (Unprivileged User Session)
+
+Enable and start the background user daemon without root:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now clonedrived.service
+clonedrive-cli ping
+clonedrive-cli doctor
+```
+
+Launch the desktop UI from your application menu (**CloneDrive**) or run:
+
+```bash
+clonedrive-gui
+```
+
+Configure your Google account in **Accounts -> Add Account** using **Personal / Testing Mode** or **BYOC** (`docs/security/OAUTH_BYOC_GUIDE.md`).
+
+---
+
+## 7. Data Preservation on Uninstall & Optional Cleanup
+
+> **Safety Guarantee:** Uninstalling the `clonedrive` package (`dnf remove`, `apt remove`/`purge`, `pacman -Rns`) removes **ONLY** package-owned binaries, systemd/D-Bus units, desktop/MIME files, and shell completions. It **NEVER deletes** your synchronized personal files, FUSE mount directories, or `~/.config/clonedrive` / `~/.local/state/clonedrive` / `~/.cache/clonedrive`.
+
+If you want to permanently remove CloneDrive's local configuration, SQLite metadata, and cache after uninstalling (this does **not** touch your files in Google Drive or local mirrored folders):
+
+```bash
+rm -rf ~/.config/clonedrive ~/.local/state/clonedrive ~/.cache/clonedrive
+```
+
+To also remove stored OAuth tokens from your Linux keyring, sign out first via `clonedrive-cli auth logout` before uninstalling, or delete entries labeled `app=clonedrive` in GNOME Passwords & Keys (`seahorse`) / KWalletManager.
+
+---
+
+## 8. Notes on AppImage & Flatpak
+
+- **AppImage (`LNX-10`):** Not recommended as primary distribution due to `systemd --user` path relocation and nested FUSE lifecycle hazards.
+- **Flatpak (`LNX-11`):** Explicitly out of scope for v1.0.0 due to `bubblewrap` blocking `/dev/fuse` and setuid `fusermount3`. See [`docs/architecture/ADR_PACKAGING_FLATPAK.md`](architecture/ADR_PACKAGING_FLATPAK.md) for the full technical record.

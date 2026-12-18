@@ -1,0 +1,71 @@
+# Maintainer: CloneDrive Contributors <noreply@github.com>
+pkgname=clonedrive
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Native Linux Google Drive client written in Rust (daemon, FUSE3, sync, egui GUI, CLI)'
+arch=('x86_64' 'aarch64')
+url='https://github.com/enthonyaraujo/clonedrive'
+license=('MIT' 'Apache-2.0')
+depends=('fuse3' 'glibc' 'gcc-libs' 'dbus' 'hicolor-icon-theme' 'shared-mime-info')
+optdepends=(
+  'gnome-keyring: Freedesktop Secret Service keyring for OAuth tokens on GNOME'
+  'kwallet: Freedesktop Secret Service keyring for OAuth tokens on KDE Plasma'
+)
+makedepends=('cargo' 'rust' 'pkgconf' 'wayland' 'libxkbcommon' 'mesa' 'libx11')
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release --bins
+  ./target/release/clonedrive-cli completions bash > clonedrive-cli.bash
+  ./target/release/clonedrive-cli completions zsh  > _clonedrive-cli
+  ./target/release/clonedrive-cli completions fish > clonedrive-cli.fish
+}
+
+check() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo test --frozen -p clonedrive-core -p clonedrive-ipc
+}
+
+package() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  install -Dm0755 target/release/clonedrived    "${pkgdir}/usr/bin/clonedrived"
+  install -Dm0755 target/release/clonedrive-gui "${pkgdir}/usr/bin/clonedrive-gui"
+  install -Dm0755 target/release/clonedrive-cli "${pkgdir}/usr/bin/clonedrive-cli"
+
+  install -Dm0644 packaging/systemd/clonedrived.service \
+    "${pkgdir}/usr/lib/systemd/user/clonedrived.service"
+  install -Dm0644 packaging/dbus/org.clonedrive.Daemon1.service \
+    "${pkgdir}/usr/share/dbus-1/services/org.clonedrive.Daemon1.service"
+
+  install -Dm0644 assets/desktop/org.clonedrive.CloneDrive.desktop \
+    "${pkgdir}/usr/share/applications/org.clonedrive.CloneDrive.desktop"
+  install -Dm0644 assets/desktop/org.clonedrive.WorkspaceOpener.desktop \
+    "${pkgdir}/usr/share/applications/org.clonedrive.WorkspaceOpener.desktop"
+  install -Dm0644 assets/icons/clonedrive.svg \
+    "${pkgdir}/usr/share/icons/hicolor/scalable/apps/clonedrive.svg"
+  install -Dm0644 assets/mime/clonedrive-workspace.xml \
+    "${pkgdir}/usr/share/mime/packages/clonedrive-workspace.xml"
+
+  install -Dm0644 clonedrive-cli.bash \
+    "${pkgdir}/usr/share/bash-completion/completions/clonedrive-cli"
+  install -Dm0644 _clonedrive-cli \
+    "${pkgdir}/usr/share/zsh/site-functions/_clonedrive-cli"
+  install -Dm0644 clonedrive-cli.fish \
+    "${pkgdir}/usr/share/fish/vendor_completions.d/clonedrive-cli.fish"
+
+  install -Dm0644 LICENSE-MIT    "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-MIT"
+  install -Dm0644 LICENSE-APACHE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-APACHE"
+  install -Dm0644 README.md      "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+  install -Dm0644 CHANGELOG.md   "${pkgdir}/usr/share/doc/${pkgname}/CHANGELOG.md"
+}

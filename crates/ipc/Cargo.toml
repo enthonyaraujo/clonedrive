@@ -1,0 +1,17 @@
+[package]
+name = "clonedrive-ipc"
+description = "Session D-Bus interfaces, DTOs, and signals shared by clonedrived, GUI, and CLI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+clonedrive-core.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+zbus.workspace = true

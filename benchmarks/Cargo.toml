@@ -1,0 +1,28 @@
+[package]
+name = "clonedrive-benchmarks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "hot_paths"
+harness = false
+
+[dependencies]
+clonedrive-core = { workspace = true }
+clonedrive-drive-api = { workspace = true }
+clonedrive-fake-drive = { workspace = true }
+clonedrive-filesystem = { workspace = true }
+clonedrive-storage = { workspace = true }
+clonedrive-sync-engine = { workspace = true }
+clonedrive-transfer-engine = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+criterion = { version = "0.5", default-features = false }

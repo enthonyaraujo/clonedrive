@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=CloneDrive Workspace Opener
+Name[pt_BR]=Abridor Google Workspace CloneDrive
+Comment=Safely validates and opens Google Workspace stubs (.gdoc, .gsheet, .gslides) in the default browser
+Comment[pt_BR]=Valida e abre stubs do Google Workspace (.gdoc, .gsheet, .gslides) com segurança no navegador padrão
+Exec=clonedrive-cli open-stub %f
+Icon=clonedrive
+Terminal=false
+NoDisplay=true
+MimeType=application/x-clonedrive-gdoc;application/x-clonedrive-gsheet;application/x-clonedrive-gslides;application/x-clonedrive-gdraw;application/x-clonedrive-gform;
+Categories=Network;

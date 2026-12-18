@@ -1,0 +1,1525 @@
+use clonedrive_ipc::{
+    AccountSummary, CacheUsageDto, DaemonStatus, DaemonVersionInfo, DriveNodeDto, FilesProxy,
+    FuseMountStatusDto, FuseMountsChanged, FuseMountsChangedStream, FuseProxy, OfflineProxy,
+    OfflineStateChanged, OfflineStateChangedStream, PermissionDto, PinnedItemDto, RevisionDto,
+    SharedDriveDto, StorageQuotaDto, SyncProxy, SyncStateChanged, SyncStateChangedStream,
+    SyncStatusDto, TransferJobDto, TransferProgress, TransferProgressStream,
+    TransferQueueSummaryDto, TransfersProxy, connect_daemon_proxy_at, connect_files_proxy_at,
+    connect_fuse_proxy_at, connect_offline_proxy_at, connect_sync_proxy_at,
+    connect_transfers_proxy_at,
+};
+use futures_core::Stream;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::Context as TaskContext;
+use tokio::sync::mpsc;
+
+/// Commands sent from the UI thread to the background session D-Bus bridge.
+#[derive(Debug, Clone)]
+pub(crate) enum DaemonCommand {
+    Refresh,
+    SetPaused(bool),
+    ReloadConfig,
+    StartLogin {
+        auth_mode: String,
+        client_id: String,
+        client_secret: String,
+    },
+    RemoveAccount {
+        account_id: String,
+        revoke_remote: bool,
+        delete_local_state: bool,
+    },
+    LoadQuota {
+        account_id: String,
+        refresh: bool,
+    },
+    LoadSharedDrives {
+        account_id: String,
+        refresh: bool,
+    },
+    LoadFolder {
+        account_id: String,
+        drive_id: String,
+        folder_id: String,
+        refresh: bool,
+    },
+    LoadView {
+        account_id: String,
+        view_kind: String,
+        refresh: bool,
+    },
+    SearchFiles {
+        account_id: String,
+        query: String,
+        local_only: bool,
+    },
+    CreateFolder {
+        account_id: String,
+        parent_id: String,
+        name: String,
+    },
+    RenameFile {
+        account_id: String,
+        file_id: String,
+        new_name: String,
+    },
+    MoveFile {
+        account_id: String,
+        file_id: String,
+        target_parent_id: String,
+    },
+    CopyFile {
+        account_id: String,
+        file_id: String,
+        target_parent_id: String,
+        new_name: String,
+    },
+    SetStarred {
+        account_id: String,
+        file_id: String,
+        starred: bool,
+    },
+    TrashFile {
+        account_id: String,
+        file_id: String,
+    },
+    RestoreFile {
+        account_id: String,
+        file_id: String,
+    },
+    DeletePermanent {
+        account_id: String,
+        file_id: String,
+        confirmed_trash_delete: bool,
+    },
+    LoadInspector {
+        account_id: String,
+        file_id: String,
+    },
+    CreatePermission {
+        account_id: String,
+        file_id: String,
+        role: String,
+        perm_type: String,
+        email_or_domain: String,
+        enforce_expansive_access: bool,
+    },
+    UpdatePermission {
+        account_id: String,
+        file_id: String,
+        permission_id: String,
+        role: String,
+    },
+    DeletePermission {
+        account_id: String,
+        file_id: String,
+        permission_id: String,
+    },
+    OpenInBrowser {
+        account_id: String,
+        file_id: String,
+    },
+    ExportWorkspace {
+        account_id: String,
+        file_id: String,
+        export_mime: String,
+        dest_path: String,
+    },
+    DownloadFile {
+        account_id: String,
+        file_id: String,
+        dest_path: String,
+        acknowledge_abuse: bool,
+    },
+    UploadFile {
+        account_id: String,
+        parent_id: String,
+        local_path: String,
+    },
+    ClearFilePrompts,
+    // Transfer Engine commands (Stage 04)
+    PauseTransfers {
+        account_id: String,
+        job_id: String,
+    },
+    ResumeTransfers {
+        account_id: String,
+        job_id: String,
+    },
+    CancelTransfer {
+        account_id: String,
+        job_id: String,
+    },
+    SetBandwidthLimits {
+        upload_kib_s: u64,
+        download_kib_s: u64,
+    },
+    // Bidirectional Sync commands (Stage 05)
+    LoadSyncStatus,
+    AddSyncRoot {
+        account_id: String,
+        drive_id: String,
+        remote_folder_id: String,
+        local_path: String,
+        mode: String,
+        exclude_rules: Vec<String>,
+        selected_subtrees: Vec<String>,
+    },
+    RemoveSyncRoot {
+        account_id: String,
+        root_id: String,
+    },
+    UpdateSyncRootConfig {
+        account_id: String,
+        root_id: String,
+        mode: String,
+        exclude_rules: Vec<String>,
+        selected_subtrees: Vec<String>,
+    },
+    SetSyncPaused {
+        account_id: String,
+        root_id: String,
+        paused: bool,
+    },
+    TriggerSyncNow {
+        account_id: String,
+        root_id: String,
+    },
+    ResolveConflict {
+        account_id: String,
+        conflict_id: String,
+        resolution: String,
+    },
+    ConfirmMassDeletion {
+        account_id: String,
+        gate_id: String,
+        confirm_delete: bool,
+    },
+    // Bounded Cache & Offline Pinning commands (Stage 06)
+    LoadOfflineState,
+    SetOfflinePin {
+        account_id: String,
+        file_id: String,
+        pinned: bool,
+    },
+    RefreshPinned {
+        account_id: String,
+    },
+    EvictCacheNow {
+        account_id: String,
+    },
+    // FUSE3 Virtual Drive commands (Stage 07)
+    MountFuse {
+        account_id: String,
+        mountpoint: String,
+        read_only: bool,
+    },
+    UnmountFuse {
+        account_id: String,
+    },
+}
+
+/// Live snapshot shared between the background D-Bus task and the reactive UI.
+///
+/// Strictly non-secret metadata only.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, Default)]
+pub(crate) struct DaemonSnapshot {
+    pub(crate) connected: bool,
+    pub(crate) status: Option<DaemonStatus>,
+    pub(crate) version: Option<DaemonVersionInfo>,
+    pub(crate) accounts: Vec<AccountSummary>,
+    pub(crate) login_in_progress: bool,
+    pub(crate) login_feedback: Option<Result<String, String>>,
+    pub(crate) last_error: Option<String>,
+    pub(crate) system_prefers_dark: bool,
+    // Cloud File Manager state (Stage 03)
+    pub(crate) quota: Option<StorageQuotaDto>,
+    pub(crate) shared_drives: Vec<SharedDriveDto>,
+    pub(crate) file_items: Vec<DriveNodeDto>,
+    pub(crate) files_revision: u64,
+    pub(crate) files_loading: bool,
+    pub(crate) files_feedback: Option<Result<String, String>>,
+    pub(crate) inspector_file_id: Option<String>,
+    pub(crate) selected_permissions: Vec<PermissionDto>,
+    pub(crate) selected_revisions: Vec<RevisionDto>,
+    pub(crate) pending_abuse_consent: Option<(String, String)>,
+    pub(crate) pending_browser_fallback: Option<(String, String)>,
+    // Transfer Engine state (Stage 04)
+    pub(crate) transfer_summary: TransferQueueSummaryDto,
+    pub(crate) transfer_jobs: Vec<TransferJobDto>,
+    pub(crate) transfers_feedback: Option<Result<String, String>>,
+    // Bidirectional Sync state (Stage 05)
+    pub(crate) sync_status: SyncStatusDto,
+    pub(crate) sync_feedback: Option<Result<String, String>>,
+    // Bounded Cache & Offline Pinning state (Stage 06)
+    pub(crate) cache_usage: CacheUsageDto,
+    pub(crate) pinned_items: Vec<PinnedItemDto>,
+    pub(crate) offline_feedback: Option<Result<String, String>>,
+    // FUSE3 Virtual Drive state (Stage 07)
+    pub(crate) fuse_mounts: Vec<FuseMountStatusDto>,
+    pub(crate) fuse_feedback: Option<Result<String, String>>,
+}
+
+/// Handle held by the `eframe::App` to inspect daemon snapshots and send commands.
+#[derive(Debug)]
+pub(crate) struct DbusBridge {
+    snapshot: Arc<Mutex<DaemonSnapshot>>,
+    command_tx: mpsc::UnboundedSender<DaemonCommand>,
+}
+
+impl DbusBridge {
+    /// Spawns a single lightweight background thread running a `current_thread` Tokio runtime
+    /// that talks to `clonedrived` over session D-Bus and wakes `egui` ONLY on state changes.
+    pub(crate) fn spawn(ctx: egui::Context, bus_name: String) -> Self {
+        let snapshot = Arc::new(Mutex::new(DaemonSnapshot::default()));
+        let (command_tx, command_rx) = mpsc::unbounded_channel();
+
+        let shared = Arc::clone(&snapshot);
+        std::thread::Builder::new()
+            .name("clonedrive-dbus-bridge".to_owned())
+            .spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build();
+                if let Ok(rt) = runtime {
+                    rt.block_on(run_dbus_loop(ctx, bus_name, shared, command_rx));
+                }
+            })
+            .ok();
+
+        Self {
+            snapshot,
+            command_tx,
+        }
+    }
+
+    /// Clones the latest daemon snapshot without blocking on IPC.
+    pub(crate) fn snapshot(&self) -> DaemonSnapshot {
+        self.snapshot
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
+
+    /// Sends an asynchronous command to the D-Bus worker thread.
+    pub(crate) fn send(&self, cmd: DaemonCommand) {
+        let _ = self.command_tx.send(cmd);
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+async fn run_dbus_loop(
+    ctx: egui::Context,
+    bus_name: String,
+    snapshot: Arc<Mutex<DaemonSnapshot>>,
+    mut command_rx: mpsc::UnboundedReceiver<DaemonCommand>,
+) {
+    let connection = match zbus::Connection::session().await {
+        Ok(conn) => conn,
+        Err(err) => {
+            update_snapshot(&snapshot, &ctx, |s| {
+                s.connected = false;
+                s.last_error = Some(format!("Session D-Bus unavailable: {err}"));
+            });
+            return;
+        }
+    };
+
+    if let Some(prefers_dark) = read_portal_prefers_dark(&connection).await {
+        update_snapshot(&snapshot, &ctx, |s| {
+            s.system_prefers_dark = prefers_dark;
+        });
+    }
+
+    let Ok(proxy) = connect_daemon_proxy_at(&connection, &bus_name).await else {
+        update_snapshot(&snapshot, &ctx, |s| {
+            s.connected = false;
+            s.last_error = Some("Failed to create D-Bus proxy".to_owned());
+        });
+        return;
+    };
+    let files_proxy = connect_files_proxy_at(&connection, &bus_name).await.ok();
+    let transfers_proxy = connect_transfers_proxy_at(&connection, &bus_name)
+        .await
+        .ok();
+    let sync_proxy = connect_sync_proxy_at(&connection, &bus_name).await.ok();
+    let offline_proxy = connect_offline_proxy_at(&connection, &bus_name).await.ok();
+    let fuse_proxy = connect_fuse_proxy_at(&connection, &bus_name).await.ok();
+
+    refresh_from_daemon(
+        &proxy,
+        transfers_proxy.as_ref(),
+        sync_proxy.as_ref(),
+        offline_proxy.as_ref(),
+        fuse_proxy.as_ref(),
+        &snapshot,
+        &ctx,
+    )
+    .await;
+
+    let mut status_stream = proxy.receive_status_changed().await.ok();
+    let mut accounts_stream = proxy.receive_accounts_changed().await.ok();
+    let mut transfer_stream = if let Some(ref tp) = transfers_proxy {
+        tp.receive_transfer_progress().await.ok()
+    } else {
+        None
+    };
+    let mut sync_stream = if let Some(ref sp) = sync_proxy {
+        sp.receive_sync_state_changed().await.ok()
+    } else {
+        None
+    };
+    let mut offline_stream = if let Some(ref op) = offline_proxy {
+        op.receive_offline_state_changed().await.ok()
+    } else {
+        None
+    };
+    let mut fuse_stream = if let Some(ref fp) = fuse_proxy {
+        fp.receive_fuse_mounts_changed().await.ok()
+    } else {
+        None
+    };
+
+    loop {
+        tokio::select! {
+            cmd = command_rx.recv() => {
+                let Some(cmd) = cmd else {
+                    break;
+                };
+                handle_command(
+                    &proxy,
+                    files_proxy.as_ref(),
+                    transfers_proxy.as_ref(),
+                    sync_proxy.as_ref(),
+                    offline_proxy.as_ref(),
+                    fuse_proxy.as_ref(),
+                    cmd,
+                    &snapshot,
+                    &ctx,
+                )
+                .await;
+            }
+            signal_opt = async {
+                if let Some(ref mut stream) = status_stream {
+                    next_status_signal(stream).await
+                } else {
+                    std::future::pending().await
+                }
+            } => {
+                if let Some(signal) = signal_opt {
+                    if let Ok(args) = signal.args() {
+                        let new_status = args.status;
+                        update_snapshot(&snapshot, &ctx, |s| {
+                            s.connected = true;
+                            s.status = Some(new_status);
+                            s.last_error = None;
+                        });
+                    }
+                } else {
+                    status_stream = None;
+                }
+            }
+            acct_signal_opt = async {
+                if let Some(ref mut stream) = accounts_stream {
+                    next_accounts_signal(stream).await
+                } else {
+                    std::future::pending().await
+                }
+            } => {
+                if let Some(signal) = acct_signal_opt {
+                    if let Ok(args) = signal.args() {
+                        let new_accounts = args.accounts;
+                        update_snapshot(&snapshot, &ctx, |s| {
+                            s.connected = true;
+                            s.accounts = new_accounts;
+                        });
+                    }
+                } else {
+                    accounts_stream = None;
+                }
+            }
+            xfer_signal_opt = async {
+                if let Some(ref mut stream) = transfer_stream {
+                    next_transfer_progress_signal(stream).await
+                } else {
+                    std::future::pending().await
+                }
+            } => {
+                if let Some(signal) = xfer_signal_opt {
+                    if let Ok(args) = signal.args() {
+                        let new_summary = args.summary;
+                        let new_jobs = args.jobs;
+                        // Reactive wakeup ONLY on real batched (<=10 Hz) transfer telemetry!
+                        update_snapshot(&snapshot, &ctx, |s| {
+                            s.connected = true;
+                            s.transfer_summary = new_summary;
+                            s.transfer_jobs = new_jobs;
+                        });
+                    }
+                } else {
+                    transfer_stream = None;
+                }
+            }
+            sync_signal_opt = async {
+                if let Some(ref mut stream) = sync_stream {
+                    next_sync_state_signal(stream).await
+                } else {
+                    std::future::pending().await
+                }
+            } => {
+                if let Some(signal) = sync_signal_opt {
+                    if let Ok(args) = signal.args() {
+                        let new_sync = args.status;
+                        // Reactive wakeup ONLY on real sync state changes (zero idle signals).
+                        update_snapshot(&snapshot, &ctx, |s| {
+                            s.connected = true;
+                            s.sync_status = new_sync;
+                        });
+                    }
+                } else {
+                    sync_stream = None;
+                }
+            }
+            offline_signal_opt = async {
+                if let Some(ref mut stream) = offline_stream {
+                    next_offline_state_signal(stream).await
+                } else {
+                    std::future::pending().await
+                }
+            } => {
+                if let Some(signal) = offline_signal_opt {
+                    if let Ok(args) = signal.args() {
+                        let new_usage = args.usage;
+                        let new_pinned = args.pinned_items;
+                        update_snapshot(&snapshot, &ctx, |s| {
+                            s.connected = true;
+                            s.cache_usage = new_usage;
+                            s.pinned_items = new_pinned;
+                        });
+                    }
+                } else {
+                    offline_stream = None;
+                }
+            }
+            fuse_signal_opt = async {
+                if let Some(ref mut stream) = fuse_stream {
+                    next_fuse_mounts_signal(stream).await
+                } else {
+                    std::future::pending().await
+                }
+            } => {
+                if let Some(signal) = fuse_signal_opt {
+                    if let Ok(args) = signal.args() {
+                        let new_mounts = args.mounts;
+                        update_snapshot(&snapshot, &ctx, |s| {
+                            s.connected = true;
+                            s.fuse_mounts = new_mounts;
+                        });
+                    }
+                } else {
+                    fuse_stream = None;
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+async fn handle_command(
+    proxy: &clonedrive_ipc::DaemonProxy<'_>,
+    files: Option<&FilesProxy<'_>>,
+    transfers: Option<&TransfersProxy<'_>>,
+    sync: Option<&SyncProxy<'_>>,
+    offline: Option<&OfflineProxy<'_>>,
+    fuse: Option<&FuseProxy<'_>>,
+    cmd: DaemonCommand,
+    snapshot: &Arc<Mutex<DaemonSnapshot>>,
+    ctx: &egui::Context,
+) {
+    match cmd {
+        DaemonCommand::Refresh => {
+            refresh_from_daemon(proxy, transfers, sync, offline, fuse, snapshot, ctx).await;
+        }
+        DaemonCommand::SetPaused(paused) => match proxy.set_paused(paused).await {
+            Ok(_) => {
+                refresh_from_daemon(proxy, transfers, sync, offline, fuse, snapshot, ctx).await;
+            }
+            Err(err) => update_snapshot(snapshot, ctx, |s| {
+                s.connected = false;
+                s.last_error = Some(err.to_string());
+            }),
+        },
+        DaemonCommand::ReloadConfig => match proxy.reload_config().await {
+            Ok(_) => {
+                refresh_from_daemon(proxy, transfers, sync, offline, fuse, snapshot, ctx).await;
+            }
+            Err(err) => update_snapshot(snapshot, ctx, |s| {
+                s.connected = false;
+                s.last_error = Some(err.to_string());
+            }),
+        },
+        DaemonCommand::StartLogin {
+            auth_mode,
+            client_id,
+            client_secret,
+        } => {
+            update_snapshot(snapshot, ctx, |s| {
+                s.login_in_progress = true;
+                s.login_feedback = None;
+            });
+            let result = proxy
+                .start_login(&auth_mode, &client_id, &client_secret)
+                .await;
+            match result {
+                Ok(acct) => {
+                    let msg = format!("{} <{}>", acct.display_name, acct.email);
+                    update_snapshot(snapshot, ctx, |s| {
+                        s.login_in_progress = false;
+                        s.login_feedback = Some(Ok(msg));
+                    });
+                    refresh_from_daemon(proxy, transfers, sync, offline, fuse, snapshot, ctx).await;
+                }
+                Err(err) => {
+                    update_snapshot(snapshot, ctx, |s| {
+                        s.login_in_progress = false;
+                        s.login_feedback = Some(Err(err.to_string()));
+                    });
+                }
+            }
+        }
+        DaemonCommand::RemoveAccount {
+            account_id,
+            revoke_remote,
+            delete_local_state,
+        } => match proxy
+            .remove_account(&account_id, revoke_remote, delete_local_state)
+            .await
+        {
+            Ok(_) => {
+                refresh_from_daemon(proxy, transfers, sync, offline, fuse, snapshot, ctx).await;
+            }
+            Err(err) => update_snapshot(snapshot, ctx, |s| {
+                s.login_feedback = Some(Err(err.to_string()));
+            }),
+        },
+        DaemonCommand::ClearFilePrompts => {
+            update_snapshot(snapshot, ctx, |s| {
+                s.pending_abuse_consent = None;
+                s.pending_browser_fallback = None;
+                s.files_feedback = None;
+            });
+        }
+        DaemonCommand::PauseTransfers { account_id, job_id } => {
+            if let Some(tp) = transfers {
+                match tp.pause_transfers(&account_id, &job_id).await {
+                    Ok(n) => {
+                        update_snapshot(snapshot, ctx, |s| {
+                            s.transfers_feedback = Some(Ok(format!("Paused {n} transfer(s)")));
+                        });
+                        refresh_transfers(transfers, snapshot, ctx).await;
+                    }
+                    Err(err) => update_snapshot(snapshot, ctx, |s| {
+                        s.transfers_feedback = Some(Err(err.to_string()));
+                    }),
+                }
+            }
+        }
+        DaemonCommand::ResumeTransfers { account_id, job_id } => {
+            if let Some(tp) = transfers {
+                match tp.resume_transfers(&account_id, &job_id).await {
+                    Ok(n) => {
+                        update_snapshot(snapshot, ctx, |s| {
+                            s.transfers_feedback = Some(Ok(format!("Resumed {n} transfer(s)")));
+                        });
+                        refresh_transfers(transfers, snapshot, ctx).await;
+                    }
+                    Err(err) => update_snapshot(snapshot, ctx, |s| {
+                        s.transfers_feedback = Some(Err(err.to_string()));
+                    }),
+                }
+            }
+        }
+        DaemonCommand::CancelTransfer { account_id, job_id } => {
+            if let Some(tp) = transfers {
+                match tp.cancel_transfer(&account_id, &job_id).await {
+                    Ok(true) => {
+                        update_snapshot(snapshot, ctx, |s| {
+                            s.transfers_feedback = Some(Ok("Transfer cancelled".to_owned()));
+                        });
+                        refresh_transfers(transfers, snapshot, ctx).await;
+                    }
+                    Ok(false) => update_snapshot(snapshot, ctx, |s| {
+                        s.transfers_feedback =
+                            Some(Err("Transfer could not be cancelled".to_owned()));
+                    }),
+                    Err(err) => update_snapshot(snapshot, ctx, |s| {
+                        s.transfers_feedback = Some(Err(err.to_string()));
+                    }),
+                }
+            }
+        }
+        DaemonCommand::SetBandwidthLimits {
+            upload_kib_s,
+            download_kib_s,
+        } => {
+            if let Some(tp) = transfers {
+                match tp.set_bandwidth_limits(upload_kib_s, download_kib_s).await {
+                    Ok(limits) => {
+                        update_snapshot(snapshot, ctx, |s| {
+                            s.transfer_summary.upload_limit_kib_s = limits.upload_limit_kib_s;
+                            s.transfer_summary.download_limit_kib_s = limits.download_limit_kib_s;
+                            s.transfers_feedback = Some(Ok(format!(
+                                "Bandwidth limits updated (UL: {} KiB/s, DL: {} KiB/s)",
+                                limits.upload_limit_kib_s, limits.download_limit_kib_s
+                            )));
+                        });
+                    }
+                    Err(err) => update_snapshot(snapshot, ctx, |s| {
+                        s.transfers_feedback = Some(Err(err.to_string()));
+                    }),
+                }
+            }
+        }
+        DaemonCommand::LoadSyncStatus => {
+            refresh_sync(sync, snapshot, ctx).await;
+        }
+        DaemonCommand::AddSyncRoot {
+            account_id,
+            drive_id,
+            remote_folder_id,
+            local_path,
+            mode,
+            exclude_rules,
+            selected_subtrees,
+        } => {
+            if let Some(sp) = sync {
+                match sp
+                    .add_sync_root(
+                        &account_id,
+                        &drive_id,
+                        &remote_folder_id,
+                        &local_path,
+                        &mode,
+                        exclude_rules,
+                        selected_subtrees,
+                    )
+                    .await
+                {
+                    Ok(root) => {
+                        update_snapshot(snapshot, ctx, |s| {
+                            s.sync_feedback =
+                                Some(Ok(format!("Added sync folder '{}'", root.local_path)));
+                        });
+                        refresh_sync(sync, snapshot, ctx).await;
+                    }
+                    Err(err) => set_sync_err(snapshot, ctx, err),
+                }
+            } else {
+                set_sync_err(snapshot, ctx, "Sync1 D-Bus proxy unavailable");
+            }
+        }
+        DaemonCommand::RemoveSyncRoot {
+            account_id,
+            root_id,
+        } => {
+            if let Some(sp) = sync {
+                match sp.remove_sync_root(&account_id, &root_id).await {
+                    Ok(_) => {
+                        update_snapshot(snapshot, ctx, |s| {
+                            s.sync_feedback = Some(Ok(format!("Unlinked sync root '{root_id}'")));
+                        });
+                        refresh_sync(sync, snapshot, ctx).await;
+                    }
+                    Err(err) => set_sync_err(snapshot, ctx, err),
+                }
+            } else {
+                set_sync_err(snapshot, ctx, "Sync1 D-Bus proxy unavailable");
+            }
+        }
+        DaemonCommand::UpdateSyncRootConfig {
+            account_id,
+            root_id,
+            mode,
+            exclude_rules,
+            selected_subtrees,
+        } => {
+            if let Some(sp) = sync {
+                match sp
+                    .update_sync_root_config(
+                        &account_id,
+                        &root_id,
+                        &mode,
+                        exclude_rules,
+                        selected_subtrees,
+                    )
+                    .await
+                {
+                    Ok(root) => {
+                        update_snapshot(snapshot, ctx, |s| {
+                            s.sync_feedback =
+                                Some(Ok(format!("Updated sync config for '{}'", root.local_path)));
+                        });
+                        refresh_sync(sync, snapshot, ctx).await;
+                    }
+                    Err(err) => set_sync_err(snapshot, ctx, err),
+                }
+            } else {
+                set_sync_err(snapshot, ctx, "Sync1 D-Bus proxy unavailable");
+            }
+        }
+        DaemonCommand::SetSyncPaused {
+            account_id,
+            root_id,
+            paused,
+        } => {
+            if let Some(sp) = sync {
+                match sp.set_sync_paused(&account_id, &root_id, paused).await {
+                    Ok(n) => {
+                        let verb = if paused { "Paused" } else { "Resumed" };
+                        update_snapshot(snapshot, ctx, |s| {
+                            s.sync_feedback = Some(Ok(format!("{verb} {n} sync root(s)")));
+                        });
+                        refresh_sync(sync, snapshot, ctx).await;
+                    }
+                    Err(err) => set_sync_err(snapshot, ctx, err),
+                }
+            } else {
+                set_sync_err(snapshot, ctx, "Sync1 D-Bus proxy unavailable");
+            }
+        }
+        DaemonCommand::TriggerSyncNow {
+            account_id,
+            root_id,
+        } => {
+            if let Some(sp) = sync {
+                match sp.trigger_sync_now(&account_id, &root_id).await {
+                    Ok(runs) => {
+                        let up: u64 = runs.iter().map(|r| r.uploaded).sum();
+                        let dn: u64 = runs.iter().map(|r| r.downloaded).sum();
+                        let cf: u64 = runs.iter().map(|r| r.conflicts_recorded).sum();
+                        let gates: usize = runs.iter().map(|r| r.blocked_gate_ids.len()).sum();
+                        update_snapshot(snapshot, ctx, |s| {
+                            s.sync_feedback = Some(Ok(format!(
+                                "Sync complete: {up} up, {dn} down, {cf} conflict(s), {gates} mass-delete gate(s)"
+                            )));
+                        });
+                        refresh_sync(sync, snapshot, ctx).await;
+                    }
+                    Err(err) => set_sync_err(snapshot, ctx, err),
+                }
+            } else {
+                set_sync_err(snapshot, ctx, "Sync1 D-Bus proxy unavailable");
+            }
+        }
+        DaemonCommand::ResolveConflict {
+            account_id,
+            conflict_id,
+            resolution,
+        } => {
+            if let Some(sp) = sync {
+                match sp
+                    .resolve_conflict(&account_id, &conflict_id, &resolution)
+                    .await
+                {
+                    Ok(true) => {
+                        update_snapshot(snapshot, ctx, |s| {
+                            s.sync_feedback = Some(Ok(format!("Resolved conflict ({resolution})")));
+                        });
+                        refresh_sync(sync, snapshot, ctx).await;
+                    }
+                    Ok(false) => set_sync_err(snapshot, ctx, "Conflict already resolved"),
+                    Err(err) => set_sync_err(snapshot, ctx, err),
+                }
+            } else {
+                set_sync_err(snapshot, ctx, "Sync1 D-Bus proxy unavailable");
+            }
+        }
+        DaemonCommand::ConfirmMassDeletion {
+            account_id,
+            gate_id,
+            confirm_delete,
+        } => {
+            if let Some(sp) = sync {
+                match sp
+                    .confirm_mass_deletion(&account_id, &gate_id, confirm_delete)
+                    .await
+                {
+                    Ok(summary) => {
+                        let msg = if confirm_delete {
+                            format!(
+                                "Confirmed mass deletion: {} trashed in cloud, {} removed locally",
+                                summary.trashed_remote, summary.deleted_local
+                            )
+                        } else {
+                            "Mass deletion cancelled; sync root paused to keep all files safe"
+                                .to_owned()
+                        };
+                        update_snapshot(snapshot, ctx, |s| {
+                            s.sync_feedback = Some(Ok(msg));
+                        });
+                        refresh_sync(sync, snapshot, ctx).await;
+                    }
+                    Err(err) => set_sync_err(snapshot, ctx, err),
+                }
+            } else {
+                set_sync_err(snapshot, ctx, "Sync1 D-Bus proxy unavailable");
+            }
+        }
+        DaemonCommand::LoadOfflineState => {
+            refresh_offline(offline, snapshot, ctx).await;
+        }
+        DaemonCommand::SetOfflinePin {
+            account_id,
+            file_id,
+            pinned,
+        } => {
+            if let Some(op) = offline {
+                match op.set_offline_pin(&account_id, &file_id, pinned).await {
+                    Ok(res) => {
+                        let msg = if res.pinned {
+                            format!(
+                                "Pinned {} file(s) offline ({} hydration job(s) queued)",
+                                res.affected_files, res.enqueued_jobs
+                            )
+                        } else {
+                            format!(
+                                "Removed offline pin from {} file(s) (cloud untouched)",
+                                res.affected_files
+                            )
+                        };
+                        update_snapshot(snapshot, ctx, |s| {
+                            s.offline_feedback = Some(Ok(msg.clone()));
+                            s.files_feedback = Some(Ok(msg));
+                        });
+                        refresh_offline(offline, snapshot, ctx).await;
+                    }
+                    Err(err) => {
+                        let msg = err.to_string();
+                        update_snapshot(snapshot, ctx, |s| {
+                            s.offline_feedback = Some(Err(msg.clone()));
+                            s.files_feedback = Some(Err(msg));
+                        });
+                    }
+                }
+            }
+        }
+        DaemonCommand::RefreshPinned { account_id } => {
+            if let Some(op) = offline {
+                match op.refresh_pinned_items(&account_id).await {
+                    Ok(n) => {
+                        update_snapshot(snapshot, ctx, |s| {
+                            s.offline_feedback = Some(Ok(format!(
+                                "Checked pinned offline items ({n} update(s) queued)"
+                            )));
+                        });
+                        refresh_offline(offline, snapshot, ctx).await;
+                    }
+                    Err(err) => update_snapshot(snapshot, ctx, |s| {
+                        s.offline_feedback = Some(Err(err.to_string()));
+                    }),
+                }
+            }
+        }
+        DaemonCommand::EvictCacheNow { account_id } => {
+            if let Some(op) = offline {
+                match op.evict_cache_now(&account_id).await {
+                    Ok(reclaimed) => {
+                        update_snapshot(snapshot, ctx, |s| {
+                            s.offline_feedback = Some(Ok(format!(
+                                "Reclaimed {reclaimed} bytes of unpinned cache (pinned & dirty preserved)"
+                            )));
+                        });
+                        refresh_offline(offline, snapshot, ctx).await;
+                    }
+                    Err(err) => update_snapshot(snapshot, ctx, |s| {
+                        s.offline_feedback = Some(Err(err.to_string()));
+                    }),
+                }
+            }
+        }
+        DaemonCommand::MountFuse {
+            account_id,
+            mountpoint,
+            read_only,
+        } => {
+            if let Some(fp) = fuse {
+                match fp.mount_drive(&account_id, &mountpoint, read_only).await {
+                    Ok(st) => {
+                        update_snapshot(snapshot, ctx, |s| {
+                            s.fuse_feedback =
+                                Some(Ok(format!("Mounted {} ({})", st.mountpoint, st.mode)));
+                        });
+                        if let Ok(mounts) = fp.list_mounts().await {
+                            update_snapshot(snapshot, ctx, |s| s.fuse_mounts = mounts);
+                        }
+                    }
+                    Err(err) => update_snapshot(snapshot, ctx, |s| {
+                        s.fuse_feedback = Some(Err(err.to_string()));
+                    }),
+                }
+            }
+        }
+        DaemonCommand::UnmountFuse { account_id } => {
+            if let Some(fp) = fuse {
+                match fp.unmount_drive(&account_id).await {
+                    Ok(_) => {
+                        update_snapshot(snapshot, ctx, |s| {
+                            s.fuse_feedback = Some(Ok("Unmounted virtual drive".to_owned()));
+                        });
+                        if let Ok(mounts) = fp.list_mounts().await {
+                            update_snapshot(snapshot, ctx, |s| s.fuse_mounts = mounts);
+                        }
+                    }
+                    Err(err) => update_snapshot(snapshot, ctx, |s| {
+                        s.fuse_feedback = Some(Err(err.to_string()));
+                    }),
+                }
+            }
+        }
+        file_cmd => {
+            let Some(fp) = files else {
+                update_snapshot(snapshot, ctx, |s| {
+                    s.files_feedback = Some(Err("Files1 D-Bus proxy unavailable".to_owned()));
+                });
+                return;
+            };
+            handle_file_command(fp, file_cmd, snapshot, ctx).await;
+        }
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+async fn handle_file_command(
+    files: &FilesProxy<'_>,
+    cmd: DaemonCommand,
+    snapshot: &Arc<Mutex<DaemonSnapshot>>,
+    ctx: &egui::Context,
+) {
+    match cmd {
+        DaemonCommand::LoadQuota {
+            account_id,
+            refresh,
+        } => match files.get_quota(&account_id, refresh).await {
+            Ok(quota) => update_snapshot(snapshot, ctx, |s| s.quota = Some(quota)),
+            Err(err) => update_snapshot(snapshot, ctx, |s| {
+                s.files_feedback = Some(Err(err.to_string()));
+            }),
+        },
+        DaemonCommand::LoadSharedDrives {
+            account_id,
+            refresh,
+        } => match files.list_shared_drives(&account_id, refresh).await {
+            Ok(drives) => update_snapshot(snapshot, ctx, |s| s.shared_drives = drives),
+            Err(err) => update_snapshot(snapshot, ctx, |s| {
+                s.files_feedback = Some(Err(err.to_string()));
+            }),
+        },
+        DaemonCommand::LoadFolder {
+            account_id,
+            drive_id,
+            folder_id,
+            refresh,
+        } => {
+            update_snapshot(snapshot, ctx, |s| s.files_loading = true);
+            match files
+                .list_folder(&account_id, &drive_id, &folder_id, refresh)
+                .await
+            {
+                Ok(items) => update_snapshot(snapshot, ctx, |s| {
+                    s.files_loading = false;
+                    s.file_items = items;
+                    s.files_feedback = None;
+                }),
+                Err(err) => update_snapshot(snapshot, ctx, |s| {
+                    s.files_loading = false;
+                    s.files_feedback = Some(Err(err.to_string()));
+                }),
+            }
+        }
+        DaemonCommand::LoadView {
+            account_id,
+            view_kind,
+            refresh,
+        } => {
+            update_snapshot(snapshot, ctx, |s| s.files_loading = true);
+            match files.list_view(&account_id, &view_kind, refresh).await {
+                Ok(items) => update_snapshot(snapshot, ctx, |s| {
+                    s.files_loading = false;
+                    s.file_items = items;
+                    s.files_feedback = None;
+                }),
+                Err(err) => update_snapshot(snapshot, ctx, |s| {
+                    s.files_loading = false;
+                    s.files_feedback = Some(Err(err.to_string()));
+                }),
+            }
+        }
+        DaemonCommand::SearchFiles {
+            account_id,
+            query,
+            local_only,
+        } => {
+            update_snapshot(snapshot, ctx, |s| s.files_loading = true);
+            match files.search_files(&account_id, &query, local_only).await {
+                Ok(items) => update_snapshot(snapshot, ctx, |s| {
+                    s.files_loading = false;
+                    s.file_items = items;
+                }),
+                Err(err) => update_snapshot(snapshot, ctx, |s| {
+                    s.files_loading = false;
+                    s.files_feedback = Some(Err(err.to_string()));
+                }),
+            }
+        }
+        DaemonCommand::CreateFolder {
+            account_id,
+            parent_id,
+            name,
+        } => match files.create_folder(&account_id, &parent_id, &name).await {
+            Ok(node) => update_snapshot(snapshot, ctx, |s| {
+                s.file_items.push(node.clone());
+                s.files_feedback = Some(Ok(format!("Created folder '{}'", node.name)));
+            }),
+            Err(err) => set_file_err(snapshot, ctx, err),
+        },
+        DaemonCommand::RenameFile {
+            account_id,
+            file_id,
+            new_name,
+        } => match files.rename_file(&account_id, &file_id, &new_name).await {
+            Ok(node) => update_snapshot(snapshot, ctx, |s| {
+                upsert_item(&mut s.file_items, node.clone());
+                s.files_feedback = Some(Ok(format!("Renamed to '{}'", node.name)));
+            }),
+            Err(err) => set_file_err(snapshot, ctx, err),
+        },
+        DaemonCommand::MoveFile {
+            account_id,
+            file_id,
+            target_parent_id,
+        } => match files
+            .move_file(&account_id, &file_id, &target_parent_id)
+            .await
+        {
+            Ok(node) => update_snapshot(snapshot, ctx, |s| {
+                s.file_items.retain(|it| it.file_id != node.file_id);
+                s.files_feedback = Some(Ok(format!("Moved '{}'", node.name)));
+            }),
+            Err(err) => set_file_err(snapshot, ctx, err),
+        },
+        DaemonCommand::CopyFile {
+            account_id,
+            file_id,
+            target_parent_id,
+            new_name,
+        } => match files
+            .copy_file(&account_id, &file_id, &target_parent_id, &new_name)
+            .await
+        {
+            Ok(node) => update_snapshot(snapshot, ctx, |s| {
+                s.file_items.push(node.clone());
+                s.files_feedback = Some(Ok(format!("Copied as '{}'", node.name)));
+            }),
+            Err(err) => set_file_err(snapshot, ctx, err),
+        },
+        DaemonCommand::SetStarred {
+            account_id,
+            file_id,
+            starred,
+        } => match files.set_starred(&account_id, &file_id, starred).await {
+            Ok(node) => update_snapshot(snapshot, ctx, |s| {
+                upsert_item(&mut s.file_items, node);
+            }),
+            Err(err) => set_file_err(snapshot, ctx, err),
+        },
+        DaemonCommand::TrashFile {
+            account_id,
+            file_id,
+        } => match files.trash_file(&account_id, &file_id).await {
+            Ok(node) => update_snapshot(snapshot, ctx, |s| {
+                s.file_items.retain(|it| it.file_id != node.file_id);
+                s.files_feedback = Some(Ok(format!("Moved '{}' to Trash", node.name)));
+            }),
+            Err(err) => set_file_err(snapshot, ctx, err),
+        },
+        DaemonCommand::RestoreFile {
+            account_id,
+            file_id,
+        } => match files.restore_file(&account_id, &file_id).await {
+            Ok(node) => update_snapshot(snapshot, ctx, |s| {
+                s.file_items.retain(|it| it.file_id != node.file_id);
+                s.files_feedback = Some(Ok(format!("Restored '{}'", node.name)));
+            }),
+            Err(err) => set_file_err(snapshot, ctx, err),
+        },
+        DaemonCommand::DeletePermanent {
+            account_id,
+            file_id,
+            confirmed_trash_delete,
+        } => match files
+            .delete_permanent(&account_id, &file_id, confirmed_trash_delete)
+            .await
+        {
+            Ok(_) => update_snapshot(snapshot, ctx, |s| {
+                s.file_items.retain(|it| it.file_id != file_id);
+                s.files_feedback = Some(Ok("Permanently deleted from Trash".to_owned()));
+            }),
+            Err(err) => set_file_err(snapshot, ctx, err),
+        },
+        DaemonCommand::LoadInspector {
+            account_id,
+            file_id,
+        } => {
+            let perms = files
+                .list_permissions(&account_id, &file_id)
+                .await
+                .unwrap_or_default();
+            let revs = files
+                .list_revisions(&account_id, &file_id)
+                .await
+                .unwrap_or_default();
+            update_snapshot(snapshot, ctx, |s| {
+                s.inspector_file_id = Some(file_id);
+                s.selected_permissions = perms;
+                s.selected_revisions = revs;
+            });
+        }
+        DaemonCommand::CreatePermission {
+            account_id,
+            file_id,
+            role,
+            perm_type,
+            email_or_domain,
+            enforce_expansive_access,
+        } => match files
+            .create_permission(
+                &account_id,
+                &file_id,
+                &role,
+                &perm_type,
+                &email_or_domain,
+                enforce_expansive_access,
+            )
+            .await
+        {
+            Ok(perm) => update_snapshot(snapshot, ctx, |s| {
+                s.selected_permissions.push(perm);
+                s.files_feedback = Some(Ok("Permission added".to_owned()));
+            }),
+            Err(err) => set_file_err(snapshot, ctx, err),
+        },
+        DaemonCommand::UpdatePermission {
+            account_id,
+            file_id,
+            permission_id,
+            role,
+        } => match files
+            .update_permission(&account_id, &file_id, &permission_id, &role)
+            .await
+        {
+            Ok(updated) => update_snapshot(snapshot, ctx, |s| {
+                if let Some(slot) = s
+                    .selected_permissions
+                    .iter_mut()
+                    .find(|p| p.permission_id == updated.permission_id)
+                {
+                    *slot = updated;
+                }
+            }),
+            Err(err) => set_file_err(snapshot, ctx, err),
+        },
+        DaemonCommand::DeletePermission {
+            account_id,
+            file_id,
+            permission_id,
+        } => match files
+            .delete_permission(&account_id, &file_id, &permission_id)
+            .await
+        {
+            Ok(_) => update_snapshot(snapshot, ctx, |s| {
+                s.selected_permissions
+                    .retain(|p| p.permission_id != permission_id);
+            }),
+            Err(err) => set_file_err(snapshot, ctx, err),
+        },
+        DaemonCommand::OpenInBrowser {
+            account_id,
+            file_id,
+        } => match files.open_in_browser(&account_id, &file_id).await {
+            Ok(url) => update_snapshot(snapshot, ctx, |s| {
+                s.files_feedback = Some(Ok(format!("Opened {url}")));
+            }),
+            Err(err) => set_file_err(snapshot, ctx, err),
+        },
+        DaemonCommand::ExportWorkspace {
+            account_id,
+            file_id,
+            export_mime,
+            dest_path,
+        } => match files
+            .export_workspace_file(&account_id, &file_id, &export_mime, &dest_path)
+            .await
+        {
+            Ok(outcome) if outcome.exported => update_snapshot(snapshot, ctx, |s| {
+                s.pending_browser_fallback = None;
+                s.files_feedback = Some(Ok(outcome.message));
+            }),
+            Ok(outcome) => update_snapshot(snapshot, ctx, |s| {
+                s.pending_browser_fallback =
+                    Some((outcome.fallback_web_url, outcome.message.clone()));
+                s.files_feedback = Some(Err(outcome.message));
+            }),
+            Err(err) => set_file_err(snapshot, ctx, err),
+        },
+        DaemonCommand::DownloadFile {
+            account_id,
+            file_id,
+            dest_path,
+            acknowledge_abuse,
+        } => match files
+            .download_file(&account_id, &file_id, &dest_path, acknowledge_abuse)
+            .await
+        {
+            Ok(dl) if dl.downloaded => update_snapshot(snapshot, ctx, |s| {
+                s.pending_abuse_consent = None;
+                s.files_feedback = Some(Ok(format!("Saved to {}", dl.output_path)));
+            }),
+            Ok(dl) if dl.requires_abuse_consent => update_snapshot(snapshot, ctx, |s| {
+                s.pending_abuse_consent = Some((file_id, dest_path));
+                s.files_feedback = Some(Err(dl.message));
+            }),
+            Ok(dl) => update_snapshot(snapshot, ctx, |s| {
+                s.files_feedback = Some(Err(dl.message));
+            }),
+            Err(err) => set_file_err(snapshot, ctx, err),
+        },
+        DaemonCommand::UploadFile {
+            account_id,
+            parent_id,
+            local_path,
+        } => match files
+            .upload_file(&account_id, &parent_id, &local_path)
+            .await
+        {
+            Ok(node) => update_snapshot(snapshot, ctx, |s| {
+                s.file_items.push(node.clone());
+                s.files_feedback = Some(Ok(format!("Uploaded '{}'", node.name)));
+            }),
+            Err(err) => set_file_err(snapshot, ctx, err),
+        },
+        _ => {}
+    }
+}
+
+fn upsert_item(items: &mut Vec<DriveNodeDto>, node: DriveNodeDto) {
+    if let Some(existing) = items.iter_mut().find(|it| it.file_id == node.file_id) {
+        *existing = node;
+    } else {
+        items.push(node);
+    }
+}
+
+fn set_file_err(
+    snapshot: &Arc<Mutex<DaemonSnapshot>>,
+    ctx: &egui::Context,
+    err: impl std::fmt::Display,
+) {
+    let msg = err.to_string();
+    update_snapshot(snapshot, ctx, |s| {
+        s.files_feedback = Some(Err(msg));
+    });
+}
+
+fn set_sync_err(
+    snapshot: &Arc<Mutex<DaemonSnapshot>>,
+    ctx: &egui::Context,
+    err: impl std::fmt::Display,
+) {
+    let msg = err.to_string();
+    update_snapshot(snapshot, ctx, |s| {
+        s.sync_feedback = Some(Err(msg));
+    });
+}
+
+async fn next_status_signal(
+    stream: &mut clonedrive_ipc::StatusChangedStream,
+) -> Option<clonedrive_ipc::StatusChanged> {
+    std::future::poll_fn(|cx: &mut TaskContext<'_>| Pin::new(&mut *stream).poll_next(cx)).await
+}
+
+async fn next_accounts_signal(
+    stream: &mut clonedrive_ipc::AccountsChangedStream,
+) -> Option<clonedrive_ipc::AccountsChanged> {
+    std::future::poll_fn(|cx: &mut TaskContext<'_>| Pin::new(&mut *stream).poll_next(cx)).await
+}
+
+async fn next_transfer_progress_signal(
+    stream: &mut TransferProgressStream,
+) -> Option<TransferProgress> {
+    std::future::poll_fn(|cx: &mut TaskContext<'_>| Pin::new(&mut *stream).poll_next(cx)).await
+}
+
+async fn next_sync_state_signal(stream: &mut SyncStateChangedStream) -> Option<SyncStateChanged> {
+    std::future::poll_fn(|cx: &mut TaskContext<'_>| Pin::new(&mut *stream).poll_next(cx)).await
+}
+
+async fn refresh_sync(
+    sync: Option<&SyncProxy<'_>>,
+    snapshot: &Arc<Mutex<DaemonSnapshot>>,
+    ctx: &egui::Context,
+) {
+    let Some(sp) = sync else {
+        return;
+    };
+    if let Ok(sync_status) = sp.get_sync_status("").await {
+        update_snapshot(snapshot, ctx, |s| {
+            s.sync_status = sync_status;
+        });
+    }
+}
+
+async fn refresh_transfers(
+    transfers: Option<&TransfersProxy<'_>>,
+    snapshot: &Arc<Mutex<DaemonSnapshot>>,
+    ctx: &egui::Context,
+) {
+    let Some(tp) = transfers else {
+        return;
+    };
+    if let (Ok(summary), Ok(jobs)) = (
+        tp.get_transfer_summary().await,
+        tp.list_transfers("", "").await,
+    ) {
+        update_snapshot(snapshot, ctx, |s| {
+            s.transfer_summary = summary;
+            s.transfer_jobs = jobs;
+        });
+    }
+}
+
+async fn next_offline_state_signal(
+    stream: &mut OfflineStateChangedStream,
+) -> Option<OfflineStateChanged> {
+    std::future::poll_fn(|cx: &mut TaskContext<'_>| Pin::new(&mut *stream).poll_next(cx)).await
+}
+
+async fn refresh_offline(
+    offline: Option<&OfflineProxy<'_>>,
+    snapshot: &Arc<Mutex<DaemonSnapshot>>,
+    ctx: &egui::Context,
+) {
+    let Some(op) = offline else {
+        return;
+    };
+    if let (Ok(usage), Ok(pinned)) = (op.get_cache_usage("").await, op.list_pinned_items("").await)
+    {
+        update_snapshot(snapshot, ctx, |s| {
+            s.cache_usage = usage;
+            s.pinned_items = pinned;
+        });
+    }
+}
+
+async fn next_fuse_mounts_signal(
+    stream: &mut FuseMountsChangedStream,
+) -> Option<FuseMountsChanged> {
+    std::future::poll_fn(|cx: &mut TaskContext<'_>| Pin::new(&mut *stream).poll_next(cx)).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn refresh_from_daemon(
+    proxy: &clonedrive_ipc::DaemonProxy<'_>,
+    transfers: Option<&TransfersProxy<'_>>,
+    sync: Option<&SyncProxy<'_>>,
+    offline: Option<&OfflineProxy<'_>>,
+    fuse: Option<&FuseProxy<'_>>,
+    snapshot: &Arc<Mutex<DaemonSnapshot>>,
+    ctx: &egui::Context,
+) {
+    match (proxy.get_status().await, proxy.get_version().await) {
+        (Ok(status), Ok(version)) => {
+            let accounts = proxy.list_accounts().await.unwrap_or_default();
+            let (summary, jobs) = if let Some(tp) = transfers {
+                (
+                    tp.get_transfer_summary().await.unwrap_or_default(),
+                    tp.list_transfers("", "").await.unwrap_or_default(),
+                )
+            } else {
+                (TransferQueueSummaryDto::default(), Vec::new())
+            };
+            let sync_status = if let Some(sp) = sync {
+                sp.get_sync_status("").await.unwrap_or_default()
+            } else {
+                SyncStatusDto::default()
+            };
+            let (cache_usage, pinned_items) = if let Some(op) = offline {
+                (
+                    op.get_cache_usage("").await.unwrap_or_default(),
+                    op.list_pinned_items("").await.unwrap_or_default(),
+                )
+            } else {
+                (CacheUsageDto::default(), Vec::new())
+            };
+            let fuse_mounts = if let Some(fp) = fuse {
+                fp.list_mounts().await.unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            update_snapshot(snapshot, ctx, |s| {
+                s.connected = true;
+                s.status = Some(status);
+                s.version = Some(version);
+                s.accounts = accounts;
+                s.transfer_summary = summary;
+                s.transfer_jobs = jobs;
+                s.sync_status = sync_status;
+                s.cache_usage = cache_usage;
+                s.pinned_items = pinned_items;
+                s.fuse_mounts = fuse_mounts;
+                s.last_error = None;
+            });
+        }
+        (Err(err), _) | (_, Err(err)) => {
+            update_snapshot(snapshot, ctx, |s| {
+                s.connected = false;
+                s.status = None;
+                s.version = None;
+                s.accounts.clear();
+                s.last_error = Some(err.to_string());
+            });
+        }
+    }
+}
+
+fn update_snapshot(
+    snapshot: &Arc<Mutex<DaemonSnapshot>>,
+    ctx: &egui::Context,
+    mutate: impl FnOnce(&mut DaemonSnapshot),
+) {
+    if let Ok(mut guard) = snapshot.lock() {
+        mutate(&mut guard);
+        guard.files_revision = guard.files_revision.wrapping_add(1);
+    }
+    ctx.request_repaint();
+}
+
+async fn read_portal_prefers_dark(connection: &zbus::Connection) -> Option<bool> {
+    if let Ok(reply) = connection
+        .call_method(
+            Some("org.freedesktop.portal.Desktop"),
+            "/org/freedesktop/portal/desktop",
+            Some("org.freedesktop.portal.Settings"),
+            "ReadOne",
+            &("org.freedesktop.appearance", "color-scheme"),
+        )
+        .await
+        && let Ok(val) = reply.body().deserialize::<zbus::OwnedVariant>()
+        && let Ok(scheme) = u32::try_from(val)
+    {
+        return Some(scheme == 1);
+    }
+
+    None
+}

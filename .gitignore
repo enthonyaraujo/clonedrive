@@ -1,0 +1,34 @@
+# Build artifacts
+/target/
+/dist/
+**/*.rs.bk
+*.pdb
+
+# Reference binary artifact (MUST NEVER be committed)
+GoogleDriveSetup.exe
+
+# Local session continuity handoff (operational local state)
+HANDOFF.md
+
+# Local databases, caches, and runtime artifacts
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.part
+
+# Benchmark raw outputs
+benchmarks/results/
+
+# Environment and editor files
+.env
+.env.*
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Graphify local cache (if generated)
+graphify-out/

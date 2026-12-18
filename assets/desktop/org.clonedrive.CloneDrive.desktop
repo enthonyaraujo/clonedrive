@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=CloneDrive
+GenericName=Google Drive Client
+GenericName[pt_BR]=Cliente Google Drive
+Comment=Native Linux client for Google Drive (sync, cloud manager, and FUSE3 virtual drive)
+Comment[pt_BR]=Cliente nativo do Google Drive para Linux (sincronização, gerenciador e unidade virtual FUSE3)
+Exec=clonedrive-gui
+Icon=clonedrive
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=google;drive;cloud;sync;storage;fuse;clonedrive;
+StartupNotify=true
+StartupWMClass=clonedrive-gui
+DBusActivatable=false

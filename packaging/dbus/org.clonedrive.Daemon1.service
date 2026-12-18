@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.clonedrive.Daemon1
+Exec=/usr/bin/clonedrived
+SystemdService=clonedrived.service

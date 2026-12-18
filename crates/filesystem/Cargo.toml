@@ -1,0 +1,34 @@
+[package]
+name = "clonedrive-filesystem"
+description = "Unprivileged FUSE3 virtual drive filesystem (Stage 07)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+fuser.workspace = true
+libc.workspace = true
+open.workspace = true
+clonedrive-core.workspace = true
+clonedrive-drive-api.workspace = true
+clonedrive-storage.workspace = true
+clonedrive-sync-engine.workspace = true
+clonedrive-transfer-engine.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+clonedrive-auth.workspace = true
+clonedrive-fake-drive.workspace = true
+secrecy.workspace = true
+tempfile.workspace = true

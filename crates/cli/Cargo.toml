@@ -1,0 +1,38 @@
+[package]
+name = "clonedrive-cli"
+description = "Command-line interface (clonedrive-cli) for daemon control, automation, and diagnostics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "clonedrive-cli"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+clap_complete.workspace = true
+open.workspace = true
+clonedrive-core.workspace = true
+clonedrive-ipc.workspace = true
+clonedrive-storage.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+toml.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+clonedrive-auth.workspace = true
+clonedrive-daemon.workspace = true
+clonedrive-drive-api.workspace = true
+clonedrive-fake-drive.workspace = true
+secrecy.workspace = true
+tempfile.workspace = true

@@ -1,0 +1,23 @@
+[package]
+name = "clonedrive-resilience"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+clonedrive-core = { workspace = true }
+clonedrive-drive-api = { workspace = true }
+clonedrive-fake-drive = { workspace = true }
+clonedrive-storage = { workspace = true }
+clonedrive-sync-engine = { workspace = true }
+clonedrive-transfer-engine = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+clonedrive-filesystem = { workspace = true }

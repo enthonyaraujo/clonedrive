@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-clonedrive-gdoc">
+    <comment>Google Docs Shortcut (CloneDrive)</comment>
+    <comment xml:lang="pt_BR">Atalho do Google Docs (CloneDrive)</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.gdoc"/>
+    <icon name="clonedrive"/>
+  </mime-type>
+  <mime-type type="application/x-clonedrive-gsheet">
+    <comment>Google Sheets Shortcut (CloneDrive)</comment>
+    <comment xml:lang="pt_BR">Atalho do Google Planilhas (CloneDrive)</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.gsheet"/>
+    <icon name="clonedrive"/>
+  </mime-type>
+  <mime-type type="application/x-clonedrive-gslides">
+    <comment>Google Slides Shortcut (CloneDrive)</comment>
+    <comment xml:lang="pt_BR">Atalho do Google Apresentações (CloneDrive)</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.gslides"/>
+    <icon name="clonedrive"/>
+  </mime-type>
+  <mime-type type="application/x-clonedrive-gdraw">
+    <comment>Google Drawings Shortcut (CloneDrive)</comment>
+    <comment xml:lang="pt_BR">Atalho do Google Desenhos (CloneDrive)</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.gdraw"/>
+    <icon name="clonedrive"/>
+  </mime-type>
+  <mime-type type="application/x-clonedrive-gform">
+    <comment>Google Forms Shortcut (CloneDrive)</comment>
+    <comment xml:lang="pt_BR">Atalho do Google Formulários (CloneDrive)</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.gform"/>
+    <icon name="clonedrive"/>
+  </mime-type>
+</mime-info>

@@ -1,0 +1,157 @@
+name: Release (Manual Draft Only)
+
+# Strictly manual dispatch — NEVER auto-publishes releases without explicit maintainer trigger.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without leading v (e.g. 1.0.0)"
+        required: true
+        type: string
+      create_draft_release:
+        description: "Upload artifacts to a DRAFT GitHub Release (never auto-published)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify-gates:
+    name: Mandatory Pre-Release Quality & Security Gates
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:45
+    steps:
+      - name: Install Fedora build deps
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            gcc gcc-c++ pkgconf-pkg-config git curl ca-certificates python3 \
+            wayland-devel libxkbcommon-devel mesa-libGL-devel mesa-libEGL-devel \
+            libX11-devel libXcursor-devel libXi-devel libXrandr-devel \
+            dbus-daemon fuse3-devel
+
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --component rustfmt,clippy
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Install security audit tools
+        run: cargo install --locked cargo-audit cargo-deny
+
+      - name: Run full quality & security gates
+        run: |
+          cargo fmt --all -- --check
+          cargo check --locked --workspace --all-targets
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          dbus-run-session -- cargo test --locked --workspace
+          cargo audit
+          cargo deny --locked check
+
+  build-fedora-rpm:
+    name: Build & Verify Fedora 45 RPM + CycloneDX SBOM
+    needs: verify-gates
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:45
+    steps:
+      - name: Install Fedora RPM build deps
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            gcc gcc-c++ pkgconf-pkg-config git curl ca-certificates python3 rpm-build \
+            wayland-devel libxkbcommon-devel mesa-libGL-devel mesa-libEGL-devel \
+            libX11-devel libXcursor-devel libXi-devel libXrandr-devel fuse3-devel
+
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build hardened release binaries, RPM & CycloneDX SBOM
+        run: |
+          export CFLAGS="-O2 -fstack-protector-strong -D_FORTIFY_SOURCE=3"
+          cargo build --release --locked --bins
+          ./packaging/rpm/build-rpm.sh "${{ inputs.version }}" dist
+          ./scripts/generate-sbom.py --version "${{ inputs.version }}" --sbom "dist/clonedrive-${{ inputs.version }}.cdx.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fedora-rpm-and-sbom
+          path: dist/*
+
+  build-ubuntu-deb:
+    name: Build & Verify Ubuntu 24.04 DEB
+    needs: verify-gates
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install Ubuntu build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libwayland-dev libxkbcommon-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libx11-dev libxcursor-dev \
+            libxi-dev libxrandr-dev libfuse3-dev dpkg-dev
+
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build DEB package natively on Ubuntu 24.04 (glibc 2.39)
+        run: |
+          export CFLAGS="-O2 -fstack-protector-strong -D_FORTIFY_SOURCE=3"
+          cargo build --release --locked --bins
+          ./packaging/deb/build-deb.sh "${{ inputs.version }}" dist
+
+      - name: Verify DEB install & uninstall cleanly
+        run: |
+          sudo dpkg --force-depends -i "dist/clonedrive_${{ inputs.version }}-1_amd64.deb"
+          clonedrive-cli --version
+          sudo dpkg --purge clonedrive
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-deb
+          path: dist/*
+
+  assemble-checksums:
+    name: Assemble SHA256SUMS (Optional Draft Release Only)
+    needs: [build-fedora-rpm, build-ubuntu-deb]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Generate consolidated SHA256SUMS
+        run: |
+          cd release-artifacts
+          sha256sum *.rpm *.deb *.cdx.json > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clonedrive-v${{ inputs.version }}-release-bundle
+          path: release-artifacts/*
+
+      - name: Create DRAFT GitHub Release (only when explicitly requested)
+        if: ${{ inputs.create_draft_release == true }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "v${{ inputs.version }}" release-artifacts/* \
+            --draft \
+            --target "${{ github.sha }}" \
+            --title "CloneDrive v${{ inputs.version }}" \
+            --notes-file CHANGELOG.md

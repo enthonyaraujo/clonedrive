@@ -1,0 +1,33 @@
+[package]
+name = "clonedrive-drive-api"
+description = "Typed Google Drive API v3 client, Workspace export handler, and adaptive pacer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+clonedrive-auth.workspace = true
+clonedrive-core.workspace = true
+clonedrive-storage.workspace = true
+open.workspace = true
+rand.workspace = true
+reqwest.workspace = true
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+clonedrive-fake-drive.workspace = true
+tempfile.workspace = true
+tracing-subscriber.workspace = true
