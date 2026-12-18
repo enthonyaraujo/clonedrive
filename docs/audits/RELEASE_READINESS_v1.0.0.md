@@ -2,11 +2,15 @@
 
 [Português (Brasil)](../pt-BR/audits/RELEASE_READINESS_v1.0.0.md)
 
+## Signed 1.0.0 rebuild
+
+The [release workflow](https://github.com/enthonyaraujo/clonedrive/actions/runs/50370946128) at `c33749fb33ca` checked the original tag at `f70a95d3e197` and rebuilt all three packages from that tag. Fedora CI, detached GPG verification, the embedded RPM signature and GitHub provenance verification of all 13 subjects passed. The run used `publish=false` to preserve the tag and allow verification before replacing the existing assets. A throwaway-key test rejected a modified DEB and an unexpected extra file. See the [verification guide](../security/VERIFY_RELEASE.md).
+
 ## Linux x86-64 release validation — 2026-12-18
 
 This assessment supersedes the Fedora-only scope below. Disposable containers verified RPM on Fedora 45, DEB on Debian 12 and Ubuntu 24.04, and the pacman package on Arch Linux. Checks covered dependency-resolving installation, dynamic libraries for all three binaries, CLI version and completions, integration files, removal and preservation of sentinel user files. Container checks did not exercise a full graphical session.
 
-[Fedora CI](https://github.com/enthonyaraujo/clonedrive/actions/runs/50364205469) passed with SHA-256 checkout. The local suite had 177 passes, zero failures and one ignored test. Audits passed with maintenance warnings for `ttf-parser`, `zbus_names`, `zvariant` and `zvariant_derive`. Packages have SHA-256 checksums and are unsigned. The 24-hour soak was stopped early and full live Google account verification remains pending.
+[Fedora CI](https://github.com/enthonyaraujo/clonedrive/actions/runs/50364205469) passed with SHA-256 checkout. The local suite had 177 passes, zero failures and one ignored test. Audits passed with maintenance warnings for `ttf-parser`, `zbus_names`, `zvariant` and `zvariant_derive`. The initial packages had SHA-256 checksums and were unsigned. The 24-hour soak was stopped early and full live Google account verification remains pending.
 
 ### Earlier assessments
 

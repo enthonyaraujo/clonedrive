@@ -2,11 +2,15 @@
 
 [Original em inglês](../../audits/RELEASE_READINESS_v1.0.0.md) · [Documentação em português](../README.md)
 
+## Assinaturas e atestações da 1.0.0
+
+A [execução de publicação](https://github.com/enthonyaraujo/clonedrive/actions/runs/50370946128) na revisão `c33749fb33ca` verificou a tag original `f70a95d3e197` e recompilou os três pacotes usando essa tag. O CI no Fedora, as verificações GPG, a assinatura interna do RPM e a validação da atestação dos 13 arquivos passaram. O fluxo foi executado com `publish=false` para preservar a tag e atualizar a release existente somente após verificar os downloads. O teste com chave descartável rejeitou um DEB alterado e um arquivo adicional inesperado. Consulte o [guia de verificação](../security/VERIFY_RELEASE.md).
+
 ## Versão 1.0.0 para Linux x86-64 — 18/12/2026
 
 A validação mais recente abrange o RPM no Fedora 45, o DEB no Debian 12 e Ubuntu 24.04 e o pacote do pacman no Arch Linux. Em contêineres descartáveis, foram verificadas a instalação com dependências, a resolução das bibliotecas dos três binários, a versão e as sugestões da CLI, os arquivos de integração e a remoção com preservação de arquivos de teste. A instalação não valida uma sessão gráfica completa.
 
-O [CI no Fedora](https://github.com/enthonyaraujo/clonedrive/actions/runs/50364205469) passou com o checkout SHA-256. A suíte local registrou 177 testes aprovados, zero falhas e um ignorado. As auditorias passaram com avisos de manutenção para `ttf-parser`, `zbus_names`, `zvariant` e `zvariant_derive`. Os pacotes têm somas SHA-256 e não têm assinatura digital. O teste de 24 horas foi interrompido e a validação completa com uma conta Google real continua pendente.
+O [CI no Fedora](https://github.com/enthonyaraujo/clonedrive/actions/runs/50364205469) passou com o checkout SHA-256. A suíte local registrou 177 testes aprovados, zero falhas e um ignorado. As auditorias passaram com avisos de manutenção para `ttf-parser`, `zbus_names`, `zvariant` e `zvariant_derive`. Os pacotes iniciais tinham somas SHA-256 e ainda não tinham assinatura digital. O teste de 24 horas foi interrompido e a validação completa com uma conta Google real continua pendente.
 
 ### Histórico das avaliações anteriores
 
