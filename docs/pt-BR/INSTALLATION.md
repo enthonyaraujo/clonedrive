@@ -4,7 +4,7 @@
 
 Baixe o pacote para seu sistema e o arquivo de mesmo nome com a extensão `.sha256` na [versão 1.0.0](https://github.com/enthonyaraujo/clonedrive/releases/tag/v1.0.0). Os três pacotes são para **x86-64**. Abra o terminal na pasta de downloads e siga apenas a seção da sua distribuição.
 
-**Se a verificação falhar, interrompa a instalação.** Os pacotes não têm assinatura digital. O SHA-256 permite conferir a integridade do arquivo, mas não comprova a identidade de quem o publicou.
+**Se a verificação falhar, interrompa a instalação.** Baixe também o arquivo `.sig` correspondente e o certificado `clonedrive-release.asc`. [Confira a assinatura GPG e a atestação do GitHub](security/VERIFY_RELEASE.md) antes de instalar.
 
 Use uma sessão Wayland ou X11 com D-Bus e um chaveiro desbloqueado que ofereça o serviço `org.freedesktop.secrets`, como GNOME Keyring ou KWallet. A unidade virtual precisa de `/dev/fuse` e `fusermount3`. Os pacotes instalam o FUSE3 como dependência.
 

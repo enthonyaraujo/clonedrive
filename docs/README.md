@@ -5,6 +5,7 @@
 ## Getting started
 
 - [Install, update and remove](INSTALLATION.md)
+- [Verify GPG signatures and GitHub attestations](security/VERIFY_RELEASE.md)
 - [Create Google OAuth credentials](security/OAUTH_BYOC_GUIDE.md)
 - [Sync folders, manage files and work offline](USER_GUIDE.md)
 - [Command-line reference](CLI_REFERENCE.md)

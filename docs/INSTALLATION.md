@@ -10,7 +10,7 @@
 
 ## 1. Prerequisites (All Distributions)
 
-Download your x86-64 package and its matching `.sha256` file from [CloneDrive 1.0.0](https://github.com/enthonyaraujo/clonedrive/releases/tag/v1.0.0). Run the commands in that directory. Stop if verification fails. The packages are unsigned. SHA-256 detects changed bytes but does not authenticate the publisher.
+Download your x86-64 package and its matching `.sha256` file from [CloneDrive 1.0.0](https://github.com/enthonyaraujo/clonedrive/releases/tag/v1.0.0). Run the commands in that directory. Stop if verification fails. [Verify the GPG signature and GitHub attestation](security/VERIFY_RELEASE.md) before installation. Download the matching `.sig` and `clonedrive-release.asc` as well.
 
 On Debian, Ubuntu and Arch, after an upgrade run `systemctl --user daemon-reload` and `systemctl --user try-restart clonedrived.service` in your desktop session. Reopen the GUI to load an update.
 

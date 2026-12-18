@@ -5,6 +5,7 @@
 ## Primeiros passos
 
 - [Instalação, atualização e remoção](INSTALLATION.md)
+- [Verificar assinaturas GPG e atestações do GitHub](security/VERIFY_RELEASE.md)
 - [Como criar as credenciais do Google](security/OAUTH_BYOC_GUIDE.md)
 - [Sincronização, arquivos e uso offline](USER_GUIDE.md)
 - [Referência da linha de comando](CLI_REFERENCE.md)

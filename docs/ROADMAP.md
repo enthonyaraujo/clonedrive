@@ -166,7 +166,7 @@
 
 1. **Objectives:** Package natively for Fedora (RPM), Ubuntu/Debian (DEB), and Arch (AUR); evaluate AppImage & Flatpak honestly; complete public open-source legal/OAuth governance; prepare v1.0.0 GitHub Release (strictly gated on explicit user authorization).
 2. **Requirements:** Reproducible RPM (`packaging/rpm/clonedrive.spec`, COPR-ready), DEB (`packaging/deb/build-deb.sh`), AUR `PKGBUILD` (`packaging/aur/`); AppImage evaluation & Flatpak FUSE-limitation ADR (`docs/architecture/ADR_PACKAGING_FLATPAK.md`); dual `MIT OR Apache-2.0` license & CycloneDX 1.5 SBOM (`scripts/generate-sbom.py`, `THIRD_PARTY_NOTICES.md`); clear OAuth distribution policy (`docs/security/OAUTH_VERIFICATION_DOSSIER.md` — Personal/BYOC first-class, no pre-assumed CASA tier).
-3. **Architecture / Crates:** `packaging/`, `scripts/generate-sbom.py`, `.github/workflows/release.yml` (manual-dispatch draft only).
+3. **Architecture / Crates:** `packaging/`, `scripts/generate-sbom.py`, `.github/workflows/release.yml` (manual dispatch, signed releases with verified provenance).
 4. **Dependencies:** `rpmbuild`, `ar`/`tar`/`dpkg-deb`, rootless `podman`, `sha256sum`, `cargo metadata`.
 5. **Risks:** Google OAuth restricted-scope review timeline and undetermined CASA classification/cost for shared credentials; distro-specific `glibc` / FUSE3 / Wayland library versioning (mitigated by building DEB natively in `ubuntu:24.04` in `release.yml`).
 6. **Acceptance Criteria:** Clean install, upgrade, non-root runtime smoke check, and uninstall preserving user synced data verified in clean `fedora:45`, `ubuntu:24.04`, and `archlinux:base` Podman containers; zero root needed at runtime; all v1.0 Stable Gate criteria (`REL-01`..`REL-06`) audited in `docs/audits/RELEASE_READINESS_v1.0.0.md`.
