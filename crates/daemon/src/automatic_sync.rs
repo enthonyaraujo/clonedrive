@@ -169,7 +169,7 @@ impl Supervisor {
         let mut watcher = None;
         let mut scheduler = AdaptivePollScheduler::new(PollSchedulerConfig {
             active_interval: Duration::from_secs(active),
-            idle_interval: Duration::from_secs((active * 6).min(180).max(active)),
+            idle_interval: Duration::from_secs((active * 2).min(60).max(active)),
             ..Default::default()
         });
         let mut delay = Duration::from_millis(750);

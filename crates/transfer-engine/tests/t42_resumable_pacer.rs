@@ -818,3 +818,128 @@ async fn h02_http2_vs_http1_controlled_experiment() {
         );
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn parallel_ranges_verify_order_recover_drops_and_reject_bad_digests() {
+    let server = FakeDriveServer::start().await;
+    let mut data = vec![1; 16 * 1024 * 1024 + 17];
+    data[8 * 1024 * 1024..].fill(2);
+    let (sha, md5) = hash_bytes(&data);
+    server.with_state(|st| {
+        st.seed_file(
+            "segmented",
+            "part.bin",
+            "root",
+            "application/octet-stream",
+            data.clone(),
+            None,
+        );
+    });
+    let tmp = TempDir::new().expect("tempdir");
+    let (net, _ctrl) = NetworkMonitor::manual(NetworkState::Online);
+    let engine = TransferEngine::new(TransferEngineConfig::default(), net);
+    let ctx = build_context(&server, &tmp, &engine, false);
+    let dest = tmp.path().join("file.bin");
+    for mode in ["ok", "drop", "corrupt"] {
+        server.with_state(|st| {
+            st.media_range_requests.clear();
+            st.faults.drop_tcp_after_download_bytes = (mode == "drop").then_some(1234);
+        });
+        fs::write(&dest, b"original").expect("seed destination");
+        let job = clonedrive_transfer_engine::new_download_job(
+            "segmented",
+            dest.to_string_lossy(),
+            data.len() as u64,
+            Some(if mode == "corrupt" {
+                "0".repeat(64)
+            } else {
+                sha.clone()
+            }),
+            Some(md5.clone()),
+            None,
+            None,
+            false,
+            false,
+            TransferPriority::Interactive,
+        );
+        let result = engine.download_now(&ctx, job).await;
+        if mode == "corrupt" {
+            assert!(matches!(
+                result,
+                Err(TransferError::ChecksumMismatch { .. })
+            ));
+            assert_eq!(fs::read(&dest).unwrap(), b"original");
+        } else {
+            assert_eq!(result.expect("download").sha256_hex, sha);
+            assert_eq!(fs::read(&dest).unwrap(), data);
+        }
+        if mode == "ok" {
+            let ranges = server.with_state(|st| st.media_range_requests.clone());
+            for expected in [
+                "bytes=0-8388607",
+                "bytes=8388608-16777215",
+                "bytes=16777216-",
+            ] {
+                assert!(ranges.iter().any(|(_, r)| r.as_deref() == Some(expected)));
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn editing_a_destination_during_download_preserves_local_content() {
+    let server = FakeDriveServer::start().await;
+    server.with_state(|st| {
+        st.seed_file(
+            "race",
+            "file",
+            "root",
+            "text/plain",
+            b"remote".to_vec(),
+            None,
+        );
+        st.faults.download_delay_ms = Some(150);
+    });
+    let tmp = TempDir::new().unwrap();
+    let dest = tmp.path().join("file");
+    fs::write(&dest, b"before").unwrap();
+    let (net, _ctrl) = NetworkMonitor::manual(NetworkState::Online);
+    let engine = TransferEngine::new(TransferEngineConfig::default(), net);
+    let ctx = build_context(&server, &tmp, &engine, false);
+    let job = clonedrive_transfer_engine::new_download_job(
+        "race",
+        dest.to_string_lossy(),
+        6,
+        Some(hash_bytes(b"remote").0),
+        None,
+        None,
+        None,
+        false,
+        false,
+        TransferPriority::Interactive,
+    );
+    let edit = async {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while server.with_state(|st| st.media_range_requests.is_empty()) {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(
+            ctx.state_db
+                .lock()
+                .unwrap()
+                .claim_next_queued_job(i64::MAX)
+                .unwrap()
+                .is_none()
+        );
+        let mut duplicate = job.clone();
+        duplicate.job_id = JobId::new();
+        assert!(engine.download_now(&ctx, duplicate).await.is_err());
+        fs::write(&dest, b"edited").unwrap();
+    };
+    let (result, ()) = tokio::join!(engine.download_now(&ctx, job.clone()), edit);
+    assert!(result.is_err());
+    assert_eq!(fs::read(dest).unwrap(), b"edited");
+}

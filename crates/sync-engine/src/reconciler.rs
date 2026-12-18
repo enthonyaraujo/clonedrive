@@ -11,6 +11,7 @@ use clonedrive_storage::{
     TransferPriority,
 };
 use clonedrive_transfer_engine::{AccountTransferContext, TransferEngine, hash_file_streaming};
+use futures_util::{StreamExt, stream::FuturesUnordered};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
@@ -694,8 +695,7 @@ impl SyncReconciler {
                 if root.remote_folder_id != "root" {
                     Ok(root.remote_folder_id.clone())
                 } else if drive_id.is_my_drive() {
-                    ctx.pacer.wait_turn().await;
-                    Ok(ctx.drive.files_get("root").await?.id)
+                    Ok(ctx.drive.my_drive_root_id().await?)
                 } else {
                     Ok(root.drive_id.clone())
                 }
@@ -870,7 +870,8 @@ impl SyncReconciler {
 
         // 6. Execute approved actions safely
         let mut known_folders = folder_id_by_rel;
-        for action in plan.actions {
+        let mut actions = plan.actions.into_iter().peekable();
+        while let Some(action) = actions.next() {
             match action {
                 SyncAction::AdoptSynced {
                     file_id,
@@ -1045,67 +1046,79 @@ impl SyncReconciler {
                         }
                     }
                 }
-                SyncAction::DownloadCreate {
-                    file_id,
-                    relative_path,
-                    expected_sha256,
-                }
-                | SyncAction::DownloadUpdate {
-                    file_id,
-                    relative_path,
-                    expected_sha256,
-                } => {
-                    let abs = guard.resolve_contained_path(&relative_path)?;
-                    if let Some(parent) = abs.parent() {
-                        fs::create_dir_all(parent).map_err(|e| SyncError::io(parent, e))?;
+                first @ (SyncAction::DownloadCreate { .. } | SyncAction::DownloadUpdate { .. }) => {
+                    // Only consecutive downloads can overlap. Drain all started work before
+                    // any move, conflict, deletion or error leaves this reconciliation pass.
+                    let mut pending = FuturesUnordered::new();
+                    let mut first_error = None;
+                    let mut next = Some(first);
+                    let mut busy = HashSet::new();
+                    let limit = ctx.account_semaphore.available_permits().clamp(1, 16);
+                    loop {
+                        while first_error.is_none() && pending.len() < limit {
+                            let Some(action) = next.take().or_else(|| {
+                                actions.next_if(|a| {
+                                    matches!(
+                                        a,
+                                        SyncAction::DownloadCreate { .. }
+                                            | SyncAction::DownloadUpdate { .. }
+                                    )
+                                })
+                            }) else {
+                                break;
+                            };
+                            let (SyncAction::DownloadCreate {
+                                file_id,
+                                relative_path,
+                                expected_sha256,
+                            }
+                            | SyncAction::DownloadUpdate {
+                                file_id,
+                                relative_path,
+                                expected_sha256,
+                            }) = action
+                            else {
+                                unreachable!()
+                            };
+                            if !busy.insert(relative_path.clone()) {
+                                first_error = Some(SyncError::InvalidConfig(
+                                    "duplicate download destination".into(),
+                                ));
+                                break;
+                            }
+                            let remote = remote_by_id_map.get(&file_id).copied();
+                            let scanned = scanned_times.get(&relative_path).copied();
+                            let guard = &guard;
+                            pending.push(async move {
+                                let result = download_mirror_file(
+                                    engine,
+                                    ctx,
+                                    guard,
+                                    &root.root_id,
+                                    &file_id,
+                                    &relative_path,
+                                    scanned,
+                                    expected_sha256,
+                                    remote,
+                                )
+                                .await;
+                                (relative_path, result)
+                            });
+                        }
+                        let Some((path, result)) = pending.next().await else {
+                            break;
+                        };
+                        busy.remove(&path);
+                        match result {
+                            Ok(_) => report.downloaded += 1,
+                            Err(e) => {
+                                first_error.get_or_insert(e);
+                            }
+                        }
                     }
-                    let rem_rec = remote_by_id_map.get(&file_id).copied();
-                    let job = TransferJobRecord {
-                        job_id: JobId::new(),
-                        direction: TransferDirection::Download,
-                        file_id: file_id.clone(),
-                        local_path: abs.to_string_lossy().into_owned(),
-                        total_bytes: rem_rec.map_or(0, |r| r.size_bytes),
-                        transferred_bytes: 0,
-                        chunk_size: self.chunk_size,
-                        resumable_session_uri: None,
-                        expected_sha256: (!expected_sha256.is_empty())
-                            .then_some(expected_sha256.clone()),
-                        expected_md5: rem_rec.and_then(|r| r.md5_checksum.clone()),
-                        remote_parent_id: None,
-                        remote_name: rem_rec.map(|r| r.name.clone()),
-                        mime_type: None,
-                        is_workspace_doc: false,
-                        acknowledge_abuse: false,
-                        priority: TransferPriority::MirrorSync,
-                        state: TransferJobState::Queued,
-                        attempt_count: 0,
-                        next_retry_at: None,
-                        last_error: None,
-                        created_at: unix_now_secs(),
-                        updated_at: unix_now_secs(),
-                    };
-                    {
-                        let mut db = ctx.state_db.lock().map_err(|_| {
-                            SyncError::InvalidConfig("state DB lock poisoned".into())
-                        })?;
-                        db.insert_transfer_job(&job)?;
+                    if let Some(e) = first_error {
+                        return Err(e);
                     }
-                    engine.execute_job(ctx, job).await?;
-                    let actual_sha = hash_file_streaming(&abs)
-                        .map_err(|e| SyncError::io(&abs, e))?
-                        .sha256_hex;
-                    persist_synced_state(
-                        ctx,
-                        &root.root_id,
-                        &file_id,
-                        &relative_path,
-                        &abs,
-                        &actual_sha,
-                        rem_rec.and_then(|r| r.head_revision_id.clone()),
-                        rem_rec,
-                    )?;
-                    report.downloaded += 1;
                 }
                 SyncAction::RemoteMoveOrRename {
                     file_id,
@@ -1262,51 +1275,18 @@ impl SyncReconciler {
                     fs::copy(&abs, &copy_abs).map_err(|e| SyncError::io(&copy_abs, e))?;
 
                     let rem_rec = remote_by_id_map.get(&file_id).copied();
-                    let job = TransferJobRecord {
-                        job_id: JobId::new(),
-                        direction: TransferDirection::Download,
-                        file_id: file_id.clone(),
-                        local_path: abs.to_string_lossy().into_owned(),
-                        total_bytes: rem_rec.map_or(0, |r| r.size_bytes),
-                        transferred_bytes: 0,
-                        chunk_size: self.chunk_size,
-                        resumable_session_uri: None,
-                        expected_sha256: (!remote_sha256.is_empty())
-                            .then_some(remote_sha256.clone()),
-                        expected_md5: rem_rec.and_then(|r| r.md5_checksum.clone()),
-                        remote_parent_id: None,
-                        remote_name: rem_rec.map(|r| r.name.clone()),
-                        mime_type: None,
-                        is_workspace_doc: false,
-                        acknowledge_abuse: false,
-                        priority: TransferPriority::MirrorSync,
-                        state: TransferJobState::Queued,
-                        attempt_count: 0,
-                        next_retry_at: None,
-                        last_error: None,
-                        created_at: unix_now_secs(),
-                        updated_at: unix_now_secs(),
-                    };
-                    {
-                        let mut db = ctx.state_db.lock().map_err(|_| {
-                            SyncError::InvalidConfig("state DB lock poisoned".into())
-                        })?;
-                        db.insert_transfer_job(&job)?;
-                    }
-                    engine.execute_job(ctx, job).await?;
-                    let actual_remote_sha = hash_file_streaming(&abs)
-                        .map_err(|e| SyncError::io(&abs, e))?
-                        .sha256_hex;
-                    persist_synced_state(
+                    let actual_remote_sha = download_mirror_file(
+                        engine,
                         ctx,
+                        &guard,
                         &root.root_id,
                         &file_id,
                         &relative_path,
-                        &abs,
-                        &actual_remote_sha,
-                        rem_rec.and_then(|r| r.head_revision_id.clone()),
+                        scanned_times.get(&relative_path).copied(),
+                        remote_sha256,
                         rem_rec,
-                    )?;
+                    )
+                    .await?;
                     {
                         let mut db = ctx.state_db.lock().map_err(|_| {
                             SyncError::InvalidConfig("state DB lock poisoned".into())
@@ -1460,6 +1440,55 @@ fn remove_unchanged_copy(
 // Legacy second-resolution rows miss the cache once and are safely rehashed.
 fn timestamp_nanos(seconds: i64, nanos: i64) -> i64 {
     seconds.saturating_mul(1_000_000_000).saturating_add(nanos)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn download_mirror_file(
+    engine: &TransferEngine,
+    ctx: &AccountTransferContext,
+    guard: &SyncPathGuard,
+    root_id: &str,
+    file_id: &str,
+    relative: &Path,
+    scanned: Option<i64>,
+    sha256: String,
+    remote: Option<&RemoteNodeRecord>,
+) -> Result<String, SyncError> {
+    let abs = guard.resolve_contained_path(relative)?;
+    let current = match fs::symlink_metadata(&abs) {
+        Ok(m) => Some(timestamp_nanos(m.mtime(), m.mtime_nsec())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(SyncError::io(&abs, e)),
+    };
+    if current != scanned {
+        return Err(SyncError::InvalidConfig(
+            "local file changed since scan".into(),
+        ));
+    }
+    let job = clonedrive_transfer_engine::new_download_job(
+        file_id,
+        abs.to_string_lossy(),
+        remote.map_or(0, |r| r.size_bytes),
+        (!sha256.is_empty()).then_some(sha256),
+        remote.and_then(|r| r.md5_checksum.clone()),
+        remote.map(|r| r.name.clone()),
+        None,
+        false,
+        false,
+        TransferPriority::MirrorSync,
+    );
+    let digest = engine.download_now(ctx, job).await?;
+    persist_synced_state(
+        ctx,
+        root_id,
+        file_id,
+        relative,
+        &abs,
+        &digest.sha256_hex,
+        remote.and_then(|r| r.head_revision_id.clone()),
+        remote,
+    )?;
+    Ok(digest.sha256_hex)
 }
 
 fn node_key(root_id: &str, file_id: &str) -> String {

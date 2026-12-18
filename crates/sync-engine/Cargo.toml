@@ -16,6 +16,7 @@ clonedrive-drive-api.workspace = true
 clonedrive-storage.workspace = true
 clonedrive-transfer-engine.workspace = true
 globset.workspace = true
+futures-util.workspace = true
 libc.workspace = true
 notify.workspace = true
 notify-debouncer-full.workspace = true

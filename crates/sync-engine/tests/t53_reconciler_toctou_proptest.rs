@@ -977,3 +977,89 @@ async fn ts14_and_ts07_concurrent_sync_roots_and_restart_idempotence() {
     assert_eq!(pass2.downloaded, 0);
     assert_eq!(pass2.conflicts_recorded, 0);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mirror_downloads_overlap_within_account_limit_and_converge() {
+    for concurrency in [1, 3] {
+        let server = FakeDriveServer::start().await;
+        server.with_state(|st| {
+            st.faults.download_delay_ms = Some(100);
+            for i in 0..6 {
+                st.seed_file(
+                    format!("id{i}"),
+                    format!("file{i}"),
+                    "root",
+                    "text/plain",
+                    vec![i; 1024],
+                    None,
+                );
+            }
+        });
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path().join("mirror");
+        fs::create_dir(&dir).unwrap();
+        let (net, _ctrl) = NetworkMonitor::manual(NetworkState::Online);
+        let engine = TransferEngine::new(
+            TransferEngineConfig {
+                per_account_concurrency: concurrency,
+                ..Default::default()
+            },
+            net,
+        );
+        let ctx = build_transfer_ctx(&server, &tmp, "sync.sqlite3", &engine);
+        let root = SyncRootRecord {
+            root_id: "parallel".into(),
+            drive_id: "my_drive".into(),
+            remote_folder_id: "root".into(),
+            local_path: dir.to_string_lossy().into_owned(),
+            mode: SyncMode::Mirror,
+            paused: false,
+            exclude_rules: Vec::new(),
+            selected_subtrees: Vec::new(),
+        };
+        ctx.state_db
+            .lock()
+            .unwrap()
+            .upsert_sync_root(&root)
+            .unwrap();
+        let reconciler = SyncReconciler::default();
+        let start = std::time::Instant::now();
+        let mut progress = engine.subscribe_progress();
+        let report = reconciler
+            .reconcile_root(&engine, &ctx, &root, false)
+            .await
+            .unwrap();
+        eprintln!(
+            "mirror concurrency={concurrency} elapsed={:?}",
+            start.elapsed()
+        );
+        assert_eq!(report.downloaded, 6);
+        let mut active = BTreeSet::new();
+        let mut peak = 0;
+        while let Ok(event) = progress.try_recv() {
+            if event.state == clonedrive_storage::TransferJobState::Active {
+                active.insert(event.job_id.to_string());
+            } else {
+                active.remove(&event.job_id.to_string());
+            }
+            peak = peak.max(active.len());
+        }
+        assert_eq!(peak, concurrency);
+        assert!(active.is_empty());
+        for i in 0..6 {
+            assert_eq!(
+                fs::read(dir.join(format!("file{i}"))).unwrap(),
+                vec![i; 1024]
+            );
+        }
+        assert_eq!(
+            reconciler
+                .reconcile_root(&engine, &ctx, &root, false)
+                .await
+                .unwrap()
+                .downloaded,
+            0
+        );
+        assert_eq!(server.with_state(|st| st.media_range_requests.len()), 6);
+    }
+}

@@ -88,6 +88,7 @@ impl AccessTokenProvider for StaticTokenProvider {
 /// - Never logs `Authorization` headers or bearer tokens (`T-I01`).
 #[derive(Debug, Clone)]
 pub struct DriveClient {
+    root_id: Arc<tokio::sync::OnceCell<String>>,
     pub(crate) http: reqwest::Client,
     pub(crate) endpoints: DriveEndpoints,
     pub(crate) token_provider: Arc<dyn AccessTokenProvider>,
@@ -121,10 +122,20 @@ impl DriveClient {
             .map_err(|err| DriveApiError::Http(err.to_string()))?;
 
         Ok(Self {
+            root_id: Arc::default(),
             http,
             endpoints,
             token_provider,
         })
+    }
+
+    /// The opaque My Drive root ID is stable for the lifetime of this account client.
+    /// Only successful lookups are cached, including across concurrent client clones.
+    pub async fn my_drive_root_id(&self) -> Result<String, DriveApiError> {
+        self.root_id
+            .get_or_try_init(|| async { self.files_get("root").await.map(|file| file.id) })
+            .await
+            .cloned()
     }
 
     /// Returns the configured [`DriveEndpoints`].

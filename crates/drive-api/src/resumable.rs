@@ -243,6 +243,59 @@ impl DriveClient {
         start_offset: u64,
         acknowledge_abuse: bool,
     ) -> Result<reqwest::Response, DriveApiError> {
+        self.open_media_range(file_id, start_offset, None, acknowledge_abuse)
+            .await
+    }
+
+    /// A server ignoring Range must never cause a full-file allocation or an
+    /// out-of-order append. None requests fallback to a normal streaming GET.
+    pub async fn download_segment(
+        &self,
+        file_id: &str,
+        start: u64,
+        end: u64,
+        total: u64,
+        consent: bool,
+    ) -> Result<Option<Vec<u8>>, DriveApiError> {
+        if end < start || end >= total || end - start >= 8 * 1024 * 1024 {
+            return Err(DriveApiError::Http("invalid segment bounds".into()));
+        }
+        let mut response = self
+            .open_media_range(file_id, start, Some(end), consent)
+            .await?;
+        let expected = format!("bytes {start}-{end}/{total}");
+        let length = end - start + 1;
+        if response.status() != reqwest::StatusCode::PARTIAL_CONTENT
+            || response
+                .headers()
+                .get("content-range")
+                .and_then(|v| v.to_str().ok())
+                != Some(expected.as_str())
+            || response.content_length().is_some_and(|n| n != length)
+        {
+            return Ok(None);
+        }
+        let mut data = Vec::with_capacity(usize::try_from(length).unwrap_or_default());
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|e| DriveApiError::Http(e.to_string()))?
+        {
+            if data.len() + chunk.len() > data.capacity() {
+                return Ok(None);
+            }
+            data.extend_from_slice(&chunk);
+        }
+        Ok((data.len() as u64 == length).then_some(data))
+    }
+
+    async fn open_media_range(
+        &self,
+        file_id: &str,
+        start_offset: u64,
+        end: Option<u64>,
+        acknowledge_abuse: bool,
+    ) -> Result<reqwest::Response, DriveApiError> {
         let validated = FileId::new(file_id)?;
         let mut url = self
             .endpoints
@@ -264,7 +317,9 @@ impl DriveClient {
                 .http
                 .get(validated_url.clone())
                 .header(AUTHORIZATION, format!("Bearer {}", token.expose_secret()));
-            if start_offset > 0 {
+            if let Some(end) = end {
+                req = req.header(RANGE, format!("bytes={start_offset}-{end}"));
+            } else if start_offset > 0 {
                 req = req.header(RANGE, format!("bytes={start_offset}-"));
             }
 

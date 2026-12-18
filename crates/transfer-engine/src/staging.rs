@@ -6,7 +6,7 @@ use clonedrive_core::xdg::{SECURE_FILE_MODE, ensure_secure_dir};
 use clonedrive_storage::{AccountStateDb, JournalOpType, JournalState};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -21,6 +21,26 @@ pub enum StagingFaultPoint {
     CrashAfterRenameBeforeWalCommit,
     /// Simulate `ENOSPC` (`raw_os_error(28)`) during `write_chunk`.
     InjectEnospcOnWrite,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct LocalVersion(u64, u64, u64, i64, i64);
+
+pub(crate) fn local_version(path: &Path) -> Result<Option<LocalVersion>, TransferError> {
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.is_file() => Ok(Some(LocalVersion(
+            m.dev(),
+            m.ino(),
+            m.len(),
+            m.ctime(),
+            m.ctime_nsec(),
+        ))),
+        Ok(_) => Err(TransferError::InvalidConfig(
+            "download target is not a regular file".into(),
+        )),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(map_io_err(path, e)),
+    }
 }
 
 /// Same-filesystem `.part` staging writer enforcing the 4-phase `storage_journal` durability
@@ -39,6 +59,7 @@ pub struct AtomicStagingWriter {
     file_id: String,
     part_path: PathBuf,
     target_path: PathBuf,
+    original: Option<LocalVersion>,
     file: File,
     hasher: StreamingDualHasher,
     existing_offset: u64,
@@ -65,21 +86,26 @@ impl AtomicStagingWriter {
         let op_id = format!("dl-{}", Uuid::new_v4());
 
         let mut hasher = StreamingDualHasher::new();
-        let existing_offset = if part_path.exists() {
-            hasher
-                .update_from_file(&part_path)
-                .map_err(|source| map_io_err(&part_path, source))?
-        } else {
-            0
-        };
-
+        let original = local_version(target_path)?;
         let file = OpenOptions::new()
             .create(true)
+            .read(true)
             .append(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .mode(SECURE_FILE_MODE)
             .open(&part_path)
             .map_err(|source| map_io_err(&part_path, source))?;
-        let _ = file.set_permissions(fs::Permissions::from_mode(SECURE_FILE_MODE));
+        file.try_lock()
+            .map_err(|e| map_io_err(&part_path, e.into()))?;
+        let meta = file.metadata().map_err(|e| map_io_err(&part_path, e))?;
+        if !meta.is_file() || meta.nlink() != 1 {
+            return Err(TransferError::InvalidConfig("unsafe staging file".into()));
+        }
+        file.set_permissions(fs::Permissions::from_mode(SECURE_FILE_MODE))
+            .map_err(|e| map_io_err(&part_path, e))?;
+        let existing_offset = hasher
+            .update_from_reader(file.try_clone().map_err(|e| map_io_err(&part_path, e))?)
+            .map_err(|source| map_io_err(&part_path, source))?;
 
         db.insert_journal_preparing(
             &op_id,
@@ -95,11 +121,16 @@ impl AtomicStagingWriter {
             file_id: file_id.to_owned(),
             part_path,
             target_path: target_path.to_path_buf(),
+            original,
             file,
             hasher,
             existing_offset,
             fault: StagingFaultPoint::None,
         })
+    }
+
+    pub(crate) fn original_version(&self) -> Option<&LocalVersion> {
+        self.original.as_ref()
     }
 
     /// Configures a deterministic fault-injection point (strictly for `TS-07`/`TS-09` tests).
@@ -170,7 +201,23 @@ impl AtomicStagingWriter {
         self.file
             .sync_all()
             .map_err(|source| map_io_err(&self.part_path, source))?;
-        drop(self.file);
+        let staged = self
+            .file
+            .metadata()
+            .map_err(|e| map_io_err(&self.part_path, e))?;
+        let current =
+            fs::symlink_metadata(&self.part_path).map_err(|e| map_io_err(&self.part_path, e))?;
+        if local_version(&self.target_path)? != self.original
+            || staged.ino() != current.ino()
+            || staged.dev() != current.dev()
+            || staged.nlink() != 1
+            || staged.len() != self.existing_offset
+        {
+            db.delete_journal_entry(&self.op_id)?;
+            return Err(TransferError::InvalidConfig(
+                "local file changed during download".into(),
+            ));
+        }
 
         let computed = self.hasher.finalize();
 
@@ -216,7 +263,6 @@ impl AtomicStagingWriter {
     /// Aborts staging, removes `.part` (unless `keep_partial` is set for resume), and cleans up
     /// the `preparing` journal row.
     pub fn abort(self, db: &mut AccountStateDb, keep_partial: bool) -> Result<(), TransferError> {
-        drop(self.file);
         if !keep_partial && self.part_path.exists() {
             let _ = fs::remove_file(&self.part_path);
         }

@@ -58,6 +58,7 @@ clonedrive-fake-drive = { version = "1.0.0", path = "tests/fake_drive" }
 
 # Async & IPC
 futures-core = "0.3"
+futures-util = "0.3"
 tokio = { version = "1.54", default-features = false, features = ["rt-multi-thread", "macros", "sync", "time", "net", "fs", "signal", "io-util"] }
 tokio-util = { version = "0.7", default-features = false }
 zbus = { version = "6.6", default-features = false, features = ["tokio", "proxy", "service"] }

@@ -1,9 +1,9 @@
 use crate::bandwidth::BandwidthLimiter;
-use crate::checksum::ChecksumExpectation;
+use crate::checksum::{ChecksumExpectation, ComputedChecksums};
 use crate::error::{TransferError, is_enospc};
 use crate::network::NetworkMonitor;
 use crate::queue::{UPLOAD_CHUNK_ALIGNMENT_BYTES, align_chunk_size};
-use crate::staging::AtomicStagingWriter;
+use crate::staging::{AtomicStagingWriter, LocalVersion, local_version};
 use clonedrive_core::{AccountId, JobId};
 use clonedrive_drive_api::{
     AdaptivePacer, DriveApiError, DriveClient, DriveFile, ResumableChunkOutcome,
@@ -174,6 +174,41 @@ impl TransferEngine {
         ctx: &AccountTransferContext,
         job: TransferJobRecord,
     ) -> Result<Option<DriveFile>, TransferError> {
+        self.run_job(ctx, job, None)
+            .await
+            .map(|(uploaded, _)| uploaded)
+    }
+
+    /// Synchronous callers own the job from insertion. The queue worker must
+    /// never be able to claim it a second time while it waits for a permit.
+    pub async fn download_now(
+        &self,
+        ctx: &AccountTransferContext,
+        mut job: TransferJobRecord,
+    ) -> Result<ComputedChecksums, TransferError> {
+        if job.direction != TransferDirection::Download {
+            return Err(TransferError::InvalidConfig(
+                "expected binary download".into(),
+            ));
+        }
+        let original = local_version(Path::new(&job.local_path))?;
+        job.state = TransferJobState::Active;
+        ctx.state_db
+            .lock()
+            .map_err(|_| TransferError::InvalidConfig("state DB lock poisoned".into()))?
+            .insert_transfer_job(&job)?;
+        self.run_job(ctx, job, Some(&original))
+            .await?
+            .1
+            .ok_or_else(|| TransferError::InvalidConfig("missing download digest".into()))
+    }
+
+    async fn run_job(
+        &self,
+        ctx: &AccountTransferContext,
+        job: TransferJobRecord,
+        original: Option<&Option<LocalVersion>>,
+    ) -> Result<(Option<DriveFile>, Option<ComputedChecksums>), TransferError> {
         let cancel = self.shutdown.child_token();
         if let Ok(mut guard) = self.active_cancels.lock() {
             guard.insert(job.job_id, cancel.clone());
@@ -182,6 +217,7 @@ impl TransferEngine {
         let _global_permit = tokio::select! {
             () = cancel.cancelled() => {
                 self.remove_cancel_token(job.job_id);
+                Self::mark_cancelled_unless_paused(ctx, job.job_id, job.attempt_count);
                 return Err(TransferError::Cancelled);
             }
             p = self.global_semaphore.clone().acquire_owned() => {
@@ -191,6 +227,7 @@ impl TransferEngine {
         let _acct_permit = tokio::select! {
             () = cancel.cancelled() => {
                 self.remove_cancel_token(job.job_id);
+                Self::mark_cancelled_unless_paused(ctx, job.job_id, job.attempt_count);
                 return Err(TransferError::Cancelled);
             }
             p = ctx.account_semaphore.clone().acquire_owned() => {
@@ -202,17 +239,33 @@ impl TransferEngine {
             TransferDirection::Upload => self
                 .execute_resumable_upload(ctx, &job, &cancel)
                 .await
-                .map(Some),
+                .map(|file| (Some(file), None)),
             TransferDirection::Download | TransferDirection::Export => self
-                .execute_resumable_download(ctx, &job, &cancel)
+                .execute_resumable_download(ctx, &job, &cancel, original)
                 .await
-                .map(|()| None),
+                .map(|digest| (None, Some(digest))),
         };
 
         if matches!(result, Err(TransferError::Cancelled)) {
             Self::mark_cancelled_unless_paused(ctx, job.job_id, job.attempt_count);
         }
 
+        if let Err(ref error) = result
+            && let Ok(mut db) = ctx.state_db.lock()
+            && db
+                .get_transfer_job(job.job_id)
+                .ok()
+                .flatten()
+                .is_some_and(|j| j.state == TransferJobState::Active)
+        {
+            let _ = db.mark_transfer_state(
+                job.job_id,
+                TransferJobState::Failed,
+                Some(&error.to_string()),
+                job.attempt_count,
+                None,
+            );
+        }
         self.remove_cancel_token(job.job_id);
         result
     }
@@ -621,7 +674,8 @@ impl TransferEngine {
         ctx: &AccountTransferContext,
         job: &TransferJobRecord,
         cancel: &CancellationToken,
-    ) -> Result<(), TransferError> {
+        original: Option<&Option<LocalVersion>>,
+    ) -> Result<ComputedChecksums, TransferError> {
         let target_path = Path::new(&job.local_path);
         let display_name = job.remote_name.clone().unwrap_or_else(|| {
             target_path
@@ -654,6 +708,35 @@ impl TransferEngine {
         };
 
         let mut offset = writer.current_offset();
+        let mut parallel = !job.is_workspace_doc
+            && job.expected_sha256.as_ref().is_some_and(|v| v.len() == 64)
+            && job.total_bytes >= 16 * 1024 * 1024;
+        if offset > 0
+            && (offset > job.total_bytes
+                || (job.expected_sha256.is_none() && job.expected_md5.is_none()))
+        {
+            let mut db = ctx
+                .state_db
+                .lock()
+                .map_err(|_| TransferError::InvalidConfig("state DB lock poisoned".into()))?;
+            writer.abort(&mut db, false)?;
+            writer = AtomicStagingWriter::open_or_resume(
+                &mut db,
+                &job.file_id,
+                target_path,
+                None,
+                job.expected_sha256.as_deref(),
+            )?;
+            offset = 0;
+        }
+        if original.is_some_and(|version| version.as_ref() != writer.original_version()) {
+            if let Ok(mut db) = ctx.state_db.lock() {
+                let _ = writer.abort(&mut db, true);
+            }
+            return Err(TransferError::InvalidConfig(
+                "target changed while waiting for download".into(),
+            ));
+        }
         let mut total_bytes = job.total_bytes;
         let mut attempt: u32 = job.attempt_count;
         let mut last_tick = Instant::now();
@@ -670,7 +753,7 @@ impl TransferEngine {
             "",
         );
 
-        loop {
+        'download: loop {
             if cancel.is_cancelled() {
                 let _ = writer.flush_partial();
                 if let Ok(mut db) = ctx.state_db.lock() {
@@ -712,16 +795,15 @@ impl TransferEngine {
                 break;
             }
 
-            ctx.pacer.wait_turn().await;
-            let resp_res = ctx
-                .drive
-                .open_range_download_stream(&job.file_id, offset, job.acknowledge_abuse)
-                .await;
-
-            let mut resp = match resp_res {
-                Ok(r) => {
+            let started = Instant::now();
+            let requested = tokio::select! {
+                () = cancel.cancelled() => continue,
+                result = self.download_window(ctx, job, offset, total_bytes, parallel) => result,
+            };
+            let (mut response, mut segments) = match requested {
+                Ok(window) => {
                     ctx.pacer.record_success();
-                    r
+                    window
                 }
                 Err(DriveApiError::AbuseConsentRequired { file_id }) => {
                     if let Ok(mut db) = ctx.state_db.lock() {
@@ -737,6 +819,7 @@ impl TransferEngine {
                     return Err(TransferError::AbuseConsentRequired { file_id });
                 }
                 Err(err) => {
+                    parallel = false;
                     let decision = ctx.pacer.record_failure(&err, attempt, false).await;
                     if let RetryDecision::RetryAfter(delay) = decision {
                         attempt += 1;
@@ -768,42 +851,48 @@ impl TransferEngine {
                 }
             };
 
+            let segmented = response.is_none();
             if total_bytes == 0
-                && let Some(cl) = resp.content_length()
+                && let Some(cl) = response
+                    .as_ref()
+                    .and_then(reqwest::Response::content_length)
             {
                 total_bytes = offset.saturating_add(cl);
             }
 
             let mut interrupted_mid_stream = false;
             loop {
-                if cancel.is_cancelled() {
-                    let _ = writer.flush_partial();
-                    if let Ok(mut db) = ctx.state_db.lock() {
-                        let _ = writer.abort(&mut db, true);
-                        let _ = db.mark_transfer_state(
-                            job.job_id,
-                            TransferJobState::Cancelled,
-                            Some("cancelled"),
-                            attempt,
-                            None,
-                        );
-                    }
-                    self.emit_progress(
-                        ctx.account_id,
-                        job,
-                        &display_name,
-                        TransferJobState::Cancelled,
-                        offset,
-                        total_bytes,
-                        0,
-                        "cancelled",
-                    );
-                    return Err(TransferError::Cancelled);
+                if cancel.is_cancelled() || !self.network.is_online() {
+                    continue 'download;
                 }
-
-                match resp.chunk().await {
+                let next = if let Some(resp) = response.as_mut() {
+                    tokio::select! {
+                        () = cancel.cancelled() => continue,
+                        chunk = resp.chunk() => chunk,
+                    }
+                } else {
+                    Ok(segments.next().map(Into::into))
+                };
+                match next {
                     Ok(Some(chunk)) => {
-                        self.download_limiter.acquire(chunk.len(), cancel).await?;
+                        if total_bytes > 0
+                            && chunk.len() as u64 > total_bytes.saturating_sub(offset)
+                        {
+                            if let Ok(mut db) = ctx.state_db.lock() {
+                                let _ = writer.abort(&mut db, false);
+                            }
+                            return Err(TransferError::InvalidConfig(
+                                "download exceeds advertised size".into(),
+                            ));
+                        }
+                        if self
+                            .download_limiter
+                            .acquire(chunk.len(), cancel)
+                            .await
+                            .is_err()
+                        {
+                            continue;
+                        }
                         if let Err(err) = writer.write_chunk(&chunk) {
                             if err.is_no_space() {
                                 if let Ok(mut db) = ctx.state_db.lock() {
@@ -868,6 +957,11 @@ impl TransferEngine {
                 }
             }
 
+            if segmented {
+                // Slow windows revert to streaming for smooth progress and lower request cost.
+                parallel = started.elapsed() < Duration::from_secs(4);
+                continue;
+            }
             if interrupted_mid_stream || (total_bytes > 0 && offset < total_bytes) {
                 writer.flush_partial()?;
                 if let Ok(db) = ctx.state_db.lock() {
@@ -936,7 +1030,7 @@ impl TransferEngine {
         };
 
         match commit_res {
-            Ok(_) => {
+            Ok(digest) => {
                 self.emit_progress(
                     ctx.account_id,
                     job,
@@ -947,7 +1041,7 @@ impl TransferEngine {
                     0,
                     "",
                 );
-                Ok(())
+                Ok(digest)
             }
             Err(err) => {
                 self.emit_progress(
@@ -965,6 +1059,67 @@ impl TransferEngine {
         }
     }
 
+    // Borrow a spare slot without waiting. A busy queue, throttling or a
+    // server without exact byte ranges always uses the single stream path.
+    async fn download_window(
+        &self,
+        ctx: &AccountTransferContext,
+        job: &TransferJobRecord,
+        offset: u64,
+        total_bytes: u64,
+        parallel: bool,
+    ) -> Result<(Option<reqwest::Response>, std::vec::IntoIter<Vec<u8>>), DriveApiError> {
+        const BLOCK: u64 = 8 * 1024 * 1024;
+        let remaining = job.total_bytes.saturating_sub(offset);
+        if parallel
+            && remaining >= BLOCK * 2
+            && self.download_limit_kib_s() == 0
+            && ctx.pacer.rate_limit_streak() == 0
+            && let Ok(_global) = self.global_semaphore.try_acquire()
+            && let Ok(_account) = ctx.account_semaphore.try_acquire()
+        {
+            let fetch = |start| async move {
+                ctx.pacer.wait_turn().await;
+                ctx.drive
+                    .download_segment(
+                        &job.file_id,
+                        start,
+                        start + (BLOCK - 1),
+                        job.total_bytes,
+                        job.acknowledge_abuse,
+                    )
+                    .await
+            };
+            if let (Some(first), Some(second)) =
+                tokio::try_join!(fetch(offset), fetch(offset + BLOCK))?
+            {
+                return Ok((None, vec![first, second].into_iter()));
+            }
+        }
+        ctx.pacer.wait_turn().await;
+        let response = ctx
+            .drive
+            .open_range_download_stream(&job.file_id, offset, job.acknowledge_abuse)
+            .await?;
+        if offset > 0 {
+            let expected = format!(
+                "bytes {offset}-{}/{}",
+                total_bytes.saturating_sub(1),
+                total_bytes
+            );
+            if response.status() != reqwest::StatusCode::PARTIAL_CONTENT
+                || response
+                    .headers()
+                    .get("content-range")
+                    .and_then(|v| v.to_str().ok())
+                    != Some(expected.as_str())
+            {
+                return Err(DriveApiError::Http("invalid resumed byte range".into()));
+            }
+        }
+        Ok((Some(response), Vec::new().into_iter()))
+    }
+
     fn remove_cancel_token(&self, job_id: JobId) {
         if let Ok(mut guard) = self.active_cancels.lock() {
             guard.remove(&job_id);
@@ -974,8 +1129,10 @@ impl TransferEngine {
     fn mark_cancelled_unless_paused(ctx: &AccountTransferContext, job_id: JobId, attempt: u32) {
         if let Ok(mut db) = ctx.state_db.lock()
             && let Ok(Some(current)) = db.get_transfer_job(job_id)
-            && current.state != TransferJobState::Paused
-            && current.state != TransferJobState::Cancelled
+            && matches!(
+                current.state,
+                TransferJobState::Active | TransferJobState::Queued
+            )
         {
             let _ = db.mark_transfer_state(
                 job_id,

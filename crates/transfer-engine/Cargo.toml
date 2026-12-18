@@ -16,6 +16,7 @@ clonedrive-core.workspace = true
 clonedrive-drive-api.workspace = true
 clonedrive-storage.workspace = true
 md-5.workspace = true
+libc.workspace = true
 rand.workspace = true
 reqwest.workspace = true
 sha2.workspace = true

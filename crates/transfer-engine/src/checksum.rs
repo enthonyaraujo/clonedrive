@@ -50,7 +50,10 @@ impl StreamingDualHasher {
 
     /// Streams an existing file from disk in fixed 64 KiB chunks into the dual hasher.
     pub fn update_from_file(&mut self, path: &Path) -> std::io::Result<u64> {
-        let mut file = File::open(path)?;
+        self.update_from_reader(File::open(path)?)
+    }
+
+    pub(crate) fn update_from_reader(&mut self, mut file: File) -> std::io::Result<u64> {
         let mut buf = vec![0_u8; 64 * 1024];
         let mut total = 0_u64;
         loop {
