@@ -12,9 +12,9 @@ optdepends=(
   'kwallet: Freedesktop Secret Service keyring for OAuth tokens on KDE Plasma'
 )
 makedepends=('cargo' 'rust' 'pkgconf' 'wayland' 'libxkbcommon' 'mesa' 'libx11')
-_commit=849057207486ed6ac454347f1f3ef366d31fa2e41d14ba407ae70fbf172cccd8
+_commit=8dae37c4fd3716e7cd5ea9b8aebc6e4c61df15b2ae016cc388bfd19290ccc666
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/${_commit}.tar.gz")
-sha256sums=('41bd8c5581b880ecd62dc765785818a89a0e2c46cecab044f9870f6820497567')
+sha256sums=('a4f877248a8c11c513beec4e3e2610dfff1f253c398446b0de44f86f6c8234d8')
 
 prepare() {
   cd "${srcdir}/${pkgname}-${_commit}"
