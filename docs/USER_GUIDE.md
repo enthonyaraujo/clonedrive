@@ -56,7 +56,9 @@ Choose **Cancel** or press Esc to close the dialog without sending a request. Ch
 
 The sidebar shows the selected account’s cloud storage. Hover over the usage figures for Drive and Trash details. In narrow or short windows, open the storage icon at the bottom of the navigation rail. **Accounts & Settings → Storage** covers the local cache and virtual drive. Change the language or theme under **Appearance** (`Ctrl+,`).
 
-- In **My Drive**, choose **New** to upload a file or create a folder.
+- In **My Drive**, open the destination folder and choose **New → Upload**. Select a local file in the Linux file chooser and confirm to start the upload. Cancelling sends nothing. If you switch accounts, drives, folders or views before confirming, start the selection again in the intended folder.
+- If the desktop file chooser is unavailable, enter the full local path in the fallback field and choose **Upload**. The native chooser uses the XDG desktop portal and your desktop environment’s file chooser backend.
+- Choose **New → New folder** to create a folder.
 - Press `Ctrl+F` in a file view, type a query and press Enter. The sliders in the search field control local-only search.
 - In list view, choose a column heading to sort. Choose it again to reverse the order. The arrow beside **Name** opens additional sort fields. In grid view, use the sort menu.
 - Select an item to replace the view controls with selection actions. **Details** opens properties, revisions and sharing beside or above the listing. **More options** contains actions available for the selection, including rename, move, copy, starring and trash. Clear the selection with the cross to restore the view controls.
