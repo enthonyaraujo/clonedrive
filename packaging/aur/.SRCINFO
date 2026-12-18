@@ -27,7 +27,7 @@ pkgbase = clonedrive
 	depends = xdg-utils
 	optdepends = gnome-keyring: Freedesktop Secret Service keyring for OAuth tokens on GNOME
 	optdepends = kwallet: Freedesktop Secret Service keyring for OAuth tokens on KDE Plasma
-	source = clonedrive-1.0.0.tar.gz::https://github.com/enthonyaraujo/clonedrive/archive/refs/tags/v1.0.0.tar.gz
-	sha256sums = SKIP
+	source = clonedrive-1.0.0.tar.gz::https://github.com/enthonyaraujo/clonedrive/archive/849057207486ed6ac454347f1f3ef366d31fa2e41d14ba407ae70fbf172cccd8.tar.gz
+	sha256sums = 41bd8c5581b880ecd62dc765785818a89a0e2c46cecab044f9870f6820497567
 
 pkgname = clonedrive

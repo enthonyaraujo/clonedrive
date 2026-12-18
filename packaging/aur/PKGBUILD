@@ -12,17 +12,18 @@ optdepends=(
   'kwallet: Freedesktop Secret Service keyring for OAuth tokens on KDE Plasma'
 )
 makedepends=('cargo' 'rust' 'pkgconf' 'wayland' 'libxkbcommon' 'mesa' 'libx11')
-source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
-sha256sums=('SKIP')
+_commit=849057207486ed6ac454347f1f3ef366d31fa2e41d14ba407ae70fbf172cccd8
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/${_commit}.tar.gz")
+sha256sums=('41bd8c5581b880ecd62dc765785818a89a0e2c46cecab044f9870f6820497567')
 
 prepare() {
-  cd "${srcdir}/${pkgname}-${pkgver}"
+  cd "${srcdir}/${pkgname}-${_commit}"
   export RUSTUP_TOOLCHAIN=stable
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
 
 build() {
-  cd "${srcdir}/${pkgname}-${pkgver}"
+  cd "${srcdir}/${pkgname}-${_commit}"
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
   cargo build --frozen --release --bins
@@ -32,13 +33,13 @@ build() {
 }
 
 check() {
-  cd "${srcdir}/${pkgname}-${pkgver}"
+  cd "${srcdir}/${pkgname}-${_commit}"
   export RUSTUP_TOOLCHAIN=stable
   cargo test --frozen -p clonedrive-core -p clonedrive-ipc
 }
 
 package() {
-  cd "${srcdir}/${pkgname}-${pkgver}"
+  cd "${srcdir}/${pkgname}-${_commit}"
   install -Dm0755 target/release/clonedrived    "${pkgdir}/usr/bin/clonedrived"
   install -Dm0755 target/release/clonedrive-gui "${pkgdir}/usr/bin/clonedrive-gui"
   install -Dm0755 target/release/clonedrive-cli "${pkgdir}/usr/bin/clonedrive-cli"
