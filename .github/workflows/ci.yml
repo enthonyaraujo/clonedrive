@@ -5,8 +5,13 @@ on:
     branches: ["main", "stage-*", "feat/*", "fix/*"]
   pull_request:
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_INCREMENTAL: 0
   RUST_BACKTRACE: 1
 
 jobs:
@@ -19,22 +24,30 @@ jobs:
       - name: Install Fedora system dependencies
         run: |
           dnf install -y --setopt=install_weak_deps=False \
-            gcc gcc-c++ pkgconf-pkg-config git curl ca-certificates \
+            gcc gcc-c++ pkgconf-pkg-config git curl ca-certificates tar gzip xz unzip \
             wayland-devel libxkbcommon-devel mesa-libGL-devel mesa-libEGL-devel \
             libX11-devel libXcursor-devel libXi-devel libXrandr-devel \
             dbus-daemon fuse3-devel
 
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Check out the exact SHA-256 revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
       - name: Install Rust toolchain
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --component rustfmt,clippy
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.99.1 --component rustfmt,clippy
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      - name: Install cargo-audit and cargo-deny
-        run: |
-          cargo install --locked cargo-audit cargo-deny
+      - name: Install pinned security tools
+        uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df
+        with:
+          tool: cargo-audit@0.23.0,cargo-deny@0.22.3
 
       - name: Verify formatting (cargo fmt)
         run: cargo fmt --all -- --check
@@ -46,11 +59,12 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: Enforce desktop crate dependency boundary
+        shell: bash
         run: |
           set -euo pipefail
           TREE=$(cargo tree --locked -p clonedrive-desktop)
           for forbidden in clonedrive-drive-api clonedrive-sync-engine clonedrive-transfer-engine clonedrive-filesystem rusqlite; do
-            if echo "$TREE" | grep -q "$forbidden"; then
+            if grep -q "$forbidden" <<< "$TREE"; then
               echo "ERROR: Forbidden dependency '$forbidden' found in clonedrive-desktop!"
               exit 1
             fi
@@ -58,7 +72,7 @@ jobs:
           echo "Desktop dependency boundary verified."
 
       - name: Run unit and integration tests (cargo test)
-        run: dbus-run-session -- cargo test --locked --workspace
+        run: dbus-run-session -- cargo test --locked --workspace -- --test-threads=1
 
       - name: Audit security advisories (cargo audit)
         run: cargo audit

@@ -19,6 +19,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_INCREMENTAL: 0
 
 jobs:
   verify-gates:
@@ -30,27 +32,37 @@ jobs:
       - name: Install Fedora build deps
         run: |
           dnf install -y --setopt=install_weak_deps=False \
-            gcc gcc-c++ pkgconf-pkg-config git curl ca-certificates python3 \
+            gcc gcc-c++ pkgconf-pkg-config git curl ca-certificates tar gzip xz unzip python3 \
             wayland-devel libxkbcommon-devel mesa-libGL-devel mesa-libEGL-devel \
             libX11-devel libXcursor-devel libXi-devel libXrandr-devel \
             dbus-daemon fuse3-devel
 
-      - uses: actions/checkout@v4
+      - name: Check out the exact SHA-256 revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
       - name: Install Rust toolchain
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --component rustfmt,clippy
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.99.1 --component rustfmt,clippy
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      - name: Install security audit tools
-        run: cargo install --locked cargo-audit cargo-deny
+      - name: Install pinned security tools
+        uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df
+        with:
+          tool: cargo-audit@0.23.0,cargo-deny@0.22.3
 
       - name: Run full quality & security gates
         run: |
           cargo fmt --all -- --check
           cargo check --locked --workspace --all-targets
           cargo clippy --locked --workspace --all-targets -- -D warnings
-          dbus-run-session -- cargo test --locked --workspace
+          dbus-run-session -- cargo test --locked --workspace -- --test-threads=1
           cargo audit
           cargo deny --locked check
 
@@ -64,15 +76,23 @@ jobs:
       - name: Install Fedora RPM build deps
         run: |
           dnf install -y --setopt=install_weak_deps=False \
-            gcc gcc-c++ pkgconf-pkg-config git curl ca-certificates python3 rpm-build \
+            gcc gcc-c++ pkgconf-pkg-config git curl ca-certificates tar gzip xz unzip python3 rpm-build \
             wayland-devel libxkbcommon-devel mesa-libGL-devel mesa-libEGL-devel \
             libX11-devel libXcursor-devel libXi-devel libXrandr-devel fuse3-devel
 
-      - uses: actions/checkout@v4
+      - name: Check out the exact SHA-256 revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
       - name: Install Rust toolchain
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.99.1
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - name: Build hardened release binaries, RPM & CycloneDX SBOM
@@ -100,11 +120,19 @@ jobs:
             libgl1-mesa-dev libegl1-mesa-dev libx11-dev libxcursor-dev \
             libxi-dev libxrandr-dev libfuse3-dev dpkg-dev
 
-      - uses: actions/checkout@v4
+      - name: Check out the exact SHA-256 revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
       - name: Install Rust toolchain
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.99.1
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - name: Build DEB package natively on Ubuntu 24.04 (glibc 2.39)
