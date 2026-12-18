@@ -2,13 +2,13 @@
 
 ## Fedora 45 candidate 1.0.0-4 — 2026-12-18
 
-**Hold the stable release.** The local candidate passed the automated suite. The 24-hour run and an end-to-end test against Google with a designated test account remain open. The historical assessment below predates this build.
+**Publication authorized with incomplete validation.** The automated suite passed. The maintainer stopped the 24-hour run before completion. Live Google verification remains pending. The historical assessment below predates this build.
 
-The candidate was built on x86_64 from local changes through `aa3ef5a`. The unsigned RPM is `dist/1.0.0-4-fedora-20261218/clonedrive-1.0.0-4.fc45.x86_64.rpm`. Its SHA-256 is `678a28c06c9a0604d1d4296d13b1aeff08855d8d72d4edd9edf5864d83b8f1fb`. Nothing was installed on the workstation or published.
+The candidate was built on x86_64 from local changes through `aa3ef5a`. The unsigned RPM is `dist/1.0.0-4-fedora-20261218/clonedrive-1.0.0-4.fc45.x86_64.rpm`. Its SHA-256 is `678a28c06c9a0604d1d4296d13b1aeff08855d8d72d4edd9edf5864d83b8f1fb`. The installed workstation package was unchanged.
 
 | Gate | Evidence for this candidate | Remaining work |
 |---|---|---|
-| REL-01 | 177 passed, 0 failed, one ignored long test. The TS-01 through TS-16 coverage audit, 10,000-case sync oracle, SQLite recovery and real FUSE mounts passed. The short soak ran 8 rounds, preserved 2 races, recovered 16 interrupted journal operations and passed 16 integrity checks. | Inspect the separate 24-hour result before approving. |
+| REL-01 | 177 passed, 0 failed, one ignored long test. The TS-01 through TS-16 coverage audit, 10,000-case sync oracle, SQLite recovery and real FUSE mounts passed. The short soak ran 8 rounds, preserved 2 races, recovered 16 interrupted journal operations and passed 16 integrity checks. | The 24-hour run was interrupted. |
 | REL-02 | Regression tests cover headless sync, account isolation, transfers, conflict handling, guarded deletes, mounts and desktop controls. The actual tray menu received a D-Bus click and passed the configured folder with spaces to an instrumented xdg-open. | This is regression coverage. The complete parity matrix was not manually recertified against Google. |
 | REL-03 | All 10 STRIDE tests passed. Cargo Audit found no reported vulnerabilities and flagged four unmaintained dependencies (ttf-parser, zbus_names, zvariant, zvariant_derive). Cargo Deny passed advisories, licenses, bans and sources. All three packaged ELF binaries matched release build IDs and passed PIE, RELRO, BIND_NOW and NX checks. | Track the four maintenance warnings. |
 | REL-04 | The 2 GiB upload and download increased measured RSS by 12 MiB and 0 MiB respectively. Connected, input-free tests had zero idle repaints on Wayland (10 s) and isolated Xwayland (12 s). The 10,000-file synthetic view measured 95.4 and 49.8 FPS on the host respectively. Four-transfer runs had zero extra frames after completion. | Host X11 received input during idle measurements. Disconnected runs recorded 3 extra Wayland and 2 extra X11 frames over 5 s. These checks do not repeat the entire historical benchmark campaign. |
@@ -26,7 +26,7 @@ The candidate was built on x86_64 from local changes through `aa3ef5a`. The unsi
 
 Formatting, locked all-target check and strict Clippy passed, along with `cargo audit`, `cargo deny --locked check` and the locked release build. The suite ran in a transient user unit with FUSE access using `cargo test --locked --workspace --no-fail-fast -- --test-threads=1 --nocapture`.
 
-The separate optimized `resilience_fault_injection_soak_24h` started at 15:25:18 UTC−03 on December 18 with three synthetic accounts, a 30% CPU quota and a 1 GiB memory limit. The temporary user unit is `clonedrive-rc4-soak-20261218.service`. Inspect `benchmarks/results/clonedrive-rc4-soak-20261218.log` for the final `SOAK_24H_RESULT` and a successful test exit. A shutdown or a terminated user session can interrupt this run. Restart an interrupted run with `scripts/run-soak-24h.sh`.
+The separate optimized `resilience_fault_injection_soak_24h` started at 15:25:18 UTC−03 on December 18 with three synthetic accounts, a 30% CPU quota and a 1 GiB memory limit. The temporary user unit is `clonedrive-rc4-soak-20261218.service`. The run was stopped on request without a final pass result.
 
 ---
 
@@ -65,4 +65,4 @@ All non-public-API or out-of-scope items are transparently surfaced in `CHANGELO
 
 ## 3. Maintainer Authorization Gate for `v1.0.0` Cut
 
-The maintainer will provide the destination repository after validation. Confirm the outstanding gates and obtain explicit authorization for the destination, push, tag and release before publishing anything.
+The maintainer authorized publication of version 1.0.0 to `enthonyaraujo/clonedrive` on December 18.
