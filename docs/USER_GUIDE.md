@@ -52,9 +52,14 @@ Choose **Cancel** or press Esc to close the dialog without sending a request. Ch
 
 ## 3. Cloud File Manager & Google Workspace Documents
 
-**Overview** shows sync status, cloud storage and transfer activity. Select **Manage folders** to change a linked folder. While no transfer tab has been selected, the queue shows active or paused jobs first, then queued jobs, errors and cancellations, or completed jobs. Batch actions appear when multiple jobs qualify. **Bandwidth Limits** is in the transfer toolbar.
+**Overview** shows sync status and transfer progress. The green connection indicator refers to the background service. A linked folder can still be paused. Choose **Manage folders** to inspect each folder. The queue follows active or paused jobs, queued jobs, errors or cancellations, then completed jobs until you choose a tab. Batch actions appear when several jobs qualify. Use the sliders beside **Transfers** to change bandwidth limits.
 
-Narrow windows use navigation icons with tooltips. Press `Ctrl+F` in a file view to focus search, then press Enter to search. Select a file and open **Details** to see properties, revisions and sharing. This panel appears above the files when space is limited. Change language and theme in **Accounts & Settings → Appearance** (`Ctrl+,`).
+The sidebar shows the selected account’s cloud storage. Hover over the usage figures for Drive and Trash details. In narrow or short windows, open the storage icon at the bottom of the navigation rail. **Accounts & Settings → Storage** covers the local cache and virtual drive. Change the language or theme under **Appearance** (`Ctrl+,`).
+
+- In **My Drive**, choose **New** to upload a file or create a folder.
+- Press `Ctrl+F` in a file view, type a query and press Enter. The sliders in the search field control local-only search.
+- In list view, choose a column heading to sort. Choose it again to reverse the order. The arrow beside **Name** opens additional sort fields. In grid view, use the sort menu.
+- Select an item to replace the view controls with selection actions. **Details** opens properties, revisions and sharing beside or above the listing. **More options** contains actions available for the selection, including rename, move, copy, starring and trash. Clear the selection with the cross to restore the view controls.
 
 - Browse **My Drive**, **Shared Drives**, **Shared**, **Recents**, **Starred**, and **Trash** directly inside `clonedrive-gui` or via `clonedrive-cli ls` / `search`.
 - **Binary files** support resumable chunked upload/download with streaming SHA-256/MD5 verification and bandwidth limits.
@@ -73,7 +78,7 @@ Open **Choose folders** and check the account. The first setup suggests an unuse
 
 The service scans the linked folder on startup and watches for local edits. It checks Drive every 30 seconds by default, relaxing to three minutes after three quiet cycles. Missing network access, system sleep or transient errors can delay a pass. The service retries automatically and reconciles changes made while it was stopped. The GUI can stay closed. Pausing a folder suspends its automatic sync until you resume it. Unlinking stops future sync for that folder.
 
-Safety controls remain available in **Sync**.
+In **Sync**, use **Add folder** to link another location. The pause or resume icon applies to its own row. Open **More options** on that row to edit folder rules or unlink the folder. Safety controls remain available in **Sync**.
 
 - **Mirror or Selective Subtree Sync:** Deselecting a remote folder removes only its local mirror copy — it **never** deletes files from Google Drive (`SYNC-02`).
 - **Exclusion Rules (`.clonedriveignore`):** Standard `.gitignore`-style patterns plus safe defaults excluding editor swap/temp files.
