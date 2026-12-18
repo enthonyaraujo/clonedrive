@@ -20,17 +20,21 @@
 
 ```bash
 # Verify package integrity before installing
-sha256sum -c clonedrive-1.0.0-3.fc45.x86_64.rpm.sha256
+sha256sum -c clonedrive-1.0.0-4.fc45.x86_64.rpm.sha256
 
 # Clean install or in-place upgrade
-sudo dnf install ./clonedrive-1.0.0-3.fc45.x86_64.rpm
+sudo dnf install ./clonedrive-1.0.0-4.fc45.x86_64.rpm
 ```
+
+Fedora upgrades mark the active user service for restart at the end of the RPM transaction. A stopped service stays stopped. No root-level daemon or manual restart is needed. Reopen an already running desktop window to load the new GUI.
+
+Starting with build 4, shutdown preserves the queue, resumable upload sessions and verified download progress. Paused or cancelled jobs stay that way. If Drive expires an upload session or a download has no verifiable checksum, that transfer can restart from byte zero. Changed local files are protected. Earlier builds may have recorded interrupted transfers as cancelled. They are not automatically reactivated. The account database upgrades to schema 6, which older daemons cannot open.
 
 ### Build RPM Locally from Source
 
 ```bash
 ./packaging/rpm/build-rpm.sh 1.0.0 dist
-sudo dnf install ./dist/clonedrive-1.0.0-3.*.rpm
+sudo dnf install ./dist/clonedrive-1.0.0-4.*.rpm
 ```
 
 ### Uninstall (Fedora)

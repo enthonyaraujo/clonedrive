@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [1.0.0] - 2026-12-15
 
 ### Changed
+- Fedora RPM build 4 requests a restart of active user services on upgrade. The daemon preserves interrupted jobs, probes resumable uploads, and checks local file identities before resuming. Account state schema 6 requires build 4 or later.
+- The tray folder action resolves current sync folders and active virtual drives each time it is clicked.
 - Redesigned the native desktop overview around cloud storage, service status, and transfers. Grouped accounts and settings and simplified the sync view while retaining the existing file and system tray actions.
 
 ### Added

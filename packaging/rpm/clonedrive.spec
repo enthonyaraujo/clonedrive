@@ -2,7 +2,7 @@
 
 Name:           clonedrive
 Version:        %{?_pkgver:%{_pkgver}}%{!?_pkgver:1.0.0}
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        Native Linux Google Drive client written in Rust
 
 License:        MIT OR Apache-2.0
@@ -11,6 +11,7 @@ Source0:        %{name}-%{version}.tar.gz
 
 ExclusiveArch:  x86_64 aarch64
 
+Requires(post): systemd
 Requires:       fuse3
 Requires:       hicolor-icon-theme
 Requires:       shared-mime-info
@@ -67,6 +68,11 @@ install -Dm0644 clonedrive-cli.fish \
   %{buildroot}%{_datadir}/fish/vendor_completions.d/clonedrive-cli.fish
 
 %post
+# The old package has no restart hook. Mark in the incoming package so the
+# first upgrade also participates in Fedora's end-of-transaction try-restart.
+if [ "$1" -gt 1 ] && [ -x "%{_systemd_util_dir}/systemd-update-helper" ]; then
+  %{_systemd_util_dir}/systemd-update-helper mark-restart-user-units clonedrived.service || :
+fi
 if command -v update-mime-database >/dev/null 2>&1; then
   update-mime-database %{_datadir}/mime >/dev/null 2>&1 || :
 fi
@@ -101,6 +107,10 @@ fi
 %{_datadir}/fish/vendor_completions.d/clonedrive-cli.fish
 
 %changelog
+* Fri Dec 18 2026 CloneDrive Contributors <noreply@github.com> - 1.0.0-4
+- Restart active user services on upgrade and resume interrupted transfers.
+- Open the configured sync folder from the notification area.
+
 * Fri Dec 18 2026 CloneDrive Contributors <noreply@github.com> - 1.0.0-3
 - Avoid duplicate downloads and adapt concurrency to measured throughput.
 

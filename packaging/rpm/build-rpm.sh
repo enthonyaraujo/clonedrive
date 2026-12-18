@@ -12,12 +12,8 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 
 mkdir -p "$OUT_DIR" "$WORK_DIR"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
 
-if [ ! -x "${ROOT_DIR}/target/release/clonedrived" ] \
-  || [ ! -x "${ROOT_DIR}/target/release/clonedrive-gui" ] \
-  || [ ! -x "${ROOT_DIR}/target/release/clonedrive-cli" ]; then
-  echo "Building release binaries..."
-  (cd "$ROOT_DIR" && cargo build --release --locked --bins)
-fi
+# Cargo checks freshness, even when a previous release is already on disk.
+(cd "$ROOT_DIR" && cargo build --release --locked --bins)
 
 STAGE_DIR="${WORK_DIR}/clonedrive-${VERSION}"
 mkdir -p "${STAGE_DIR}/target/release" \
