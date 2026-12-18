@@ -59,6 +59,14 @@ Any `ENOSPC` / `StorageFull` write or `fsync` failure immediately aborts the par
 
 ### 3.1. Concurrency & Priority Lanes (`XFER-01`)
 
+The engine measures bytes delivered per account in three-second windows. Under sustained load it probes a neighboring concurrency level, restores the previous budget when throughput suffers, and expires the estimate after 15 seconds without samples. Existing bandwidth limits, account and global semaphores, Linux pressure signals and Drive backoff take precedence. No background sampler runs at idle.
+
+The queue and direct downloads check ownership under the same account database lock. A queued, active or paused download reserves its destination. The mirror skips a reserved download and reconciles again later. The staging file lock remains the final protection against concurrent writes.
+
+For Drive binaries without SHA-256, the mirror binds a verified MD5 to the remote revision and size and retains the independently computed local SHA-256. Older records can be upgraded by hashing the guarded local descriptor once. A mismatch or unknown revision prevents reuse. Files with available SHA-256 continue through the normal comparison.
+
+Transfer rates use a rolling two-second window. During steady progress the daemon sends only the active rows with indexed queue counts. State transitions refresh the full list. The GUI preserves history across partial signals and requests a fresh snapshot if the active identities or queue counts disagree.
+
 - **Global concurrency cap:** `TransferEngine::global_semaphore` (default `8`, configurable via `TransferConfig::global_concurrency`).
 - **Per-account concurrency cap:** `AccountTransferContext::account_semaphore` (default `8`, configurable via `TransferConfig::per_account_concurrency`).
 - **Strict priority draining:** `claim_next_queued_job` keeps the following priority lanes in descending order. Inside a lane, jobs aged 30 seconds take precedence, then downloads up to 1 MiB, with FIFO ordering within each group.
