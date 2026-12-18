@@ -64,6 +64,11 @@ impl SyncViewState {
             *self = Self::new();
             if let Some(first) = snapshot.accounts.first() {
                 self.selected_account_id.clone_from(&first.account_id);
+                if snapshot.sync_status.roots.is_empty()
+                    && let Some(home) = std::env::home_dir()
+                {
+                    self.local_path_input = suggested_folder(&home).unwrap_or_default();
+                }
             }
         }
     }
@@ -77,6 +82,27 @@ impl SyncViewState {
                 excludes_text: root.exclude_rules.join("\n"),
             })
     }
+}
+
+// Only propose unused locations. Linking an existing directory could upload private files.
+fn suggested_folder(home: &std::path::Path) -> Option<String> {
+    if !home.is_absolute() {
+        return None;
+    }
+    (1..=100).find_map(|i| {
+        let name = if i == 1 {
+            "CloneDrive".to_owned()
+        } else {
+            format!("CloneDrive {i}")
+        };
+        let path = home.join(name);
+        if std::fs::symlink_metadata(&path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
+            path.to_str().map(str::to_owned)
+        } else {
+            None
+        }
+    })
 }
 
 /// Renders the Stage 05 Bidirectional Sync, Selective Folders, Exclude Rules, Conflict Resolver,
@@ -95,15 +121,12 @@ pub(crate) fn render_sync_view(
     state.ensure_account_selected(snapshot);
     let sync = &snapshot.sync_status;
 
-    if sync.roots_total > 0 || snapshot.sync_feedback.is_some() {
-        // Global Pause / Resume / Sync Now / Refresh toolbar
+    if sync.roots_total > 1 || matches!(snapshot.sync_feedback, Some(Err(_))) {
+        // Global controls make sense only when several folders are configured.
         surface_card(ui, palette, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 if sync.roots_total <= 1 {
-                    if ui.button(t(lang, TextKey::ActionRefresh)).clicked() {
-                        bridge.send(DaemonCommand::LoadSyncStatus);
-                    }
                     return;
                 }
                 let overall_badge = if sync.pending_mass_deletions > 0 {
@@ -113,19 +136,11 @@ pub(crate) fn render_sync_view(
                 } else if sync.roots_total > 0 && sync.roots_paused == sync.roots_total {
                     (t(lang, TextKey::BadgePaused), palette.paused)
                 } else {
-                    (t(lang, TextKey::BadgeSynced), palette.synced)
+                    (t(lang, TextKey::SyncAutomatic), palette.synced)
                 };
                 status_badge(ui, overall_badge.0, overall_badge.1);
                 ui.add_space(Spacing::SM);
 
-                if sync.roots_paused < sync.roots_total
-                    && ui.button(t(lang, TextKey::SyncNowButton)).clicked()
-                {
-                    bridge.send(DaemonCommand::TriggerSyncNow {
-                        account_id: String::new(),
-                        root_id: String::new(),
-                    });
-                }
                 if sync.roots_paused < sync.roots_total
                     && ui.button(t(lang, TextKey::SyncPauseAllButton)).clicked()
                 {
@@ -144,24 +159,11 @@ pub(crate) fn render_sync_view(
                         paused: false,
                     });
                 }
-                if ui.button(t(lang, TextKey::ActionRefresh)).clicked() {
-                    bridge.send(DaemonCommand::LoadSyncStatus);
-                }
             });
-
-            if let Some(ref feedback) = snapshot.sync_feedback {
-                ui.add_space(Spacing::SM);
-                match feedback {
-                    Ok(msg) => {
-                        ui.label(RichText::new(msg).size(12.5).color(palette.synced.fg));
-                    }
-                    Err(err) => {
-                        ui.label(RichText::new(err).size(12.5).color(palette.error.fg));
-                    }
-                }
+            if let Some(Err(err)) = &snapshot.sync_feedback {
+                ui.colored_label(palette.error.fg, err);
             }
         });
-
         ui.add_space(Spacing::LG);
     }
     // 3. Configured Sync Roots list
@@ -408,6 +410,7 @@ fn render_add_sync_root_card(
                 return;
             }
 
+            let previous = state.selected_account_id.clone();
             ui.horizontal_wrapped(|ui| {
                 egui::ComboBox::from_id_salt("sync_account_selector")
                     .selected_text(
@@ -430,6 +433,16 @@ fn render_add_sync_root_card(
                         }
                     });
             });
+            if previous != state.selected_account_id {
+                let selected_account_id = state.selected_account_id.clone();
+                *state = SyncViewState {
+                    selected_account_id,
+                    ..SyncViewState::new()
+                };
+                if let Some(home) = std::env::home_dir() {
+                    state.local_path_input = suggested_folder(&home).unwrap_or_default();
+                }
+            }
             ui.collapsing(t(lang, TextKey::SyncAdvanced), |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
@@ -454,6 +467,18 @@ fn render_add_sync_root_card(
                             .hint_text("root"),
                     );
                 });
+                ui.add_space(Spacing::XS);
+                ui.label(
+                    RichText::new(t(lang, TextKey::SyncExcludeRulesLabel))
+                        .size(12.0)
+                        .color(palette.text_secondary),
+                );
+                ui.add(
+                    egui::TextEdit::multiline(&mut state.excludes_input)
+                        .desired_rows(2)
+                        .desired_width(480.0)
+                        .hint_text("node_modules/\n*.tmp"),
+                );
             });
 
             ui.add_space(Spacing::SM);
@@ -501,26 +526,23 @@ fn render_add_sync_root_card(
                 );
             }
 
-            ui.add_space(Spacing::XS);
-            ui.label(
-                RichText::new(t(lang, TextKey::SyncExcludeRulesLabel))
-                    .size(12.0)
-                    .color(palette.text_secondary),
-            );
-            ui.add(
-                egui::TextEdit::multiline(&mut state.excludes_input)
-                    .desired_rows(2)
-                    .desired_width(480.0)
-                    .hint_text("node_modules/\n*.tmp"),
-            );
-
             ui.add_space(Spacing::SM);
             let path = state.local_path_input.trim();
             let absolute = std::path::Path::new(path).is_absolute();
             if !path.is_empty() && !absolute {
                 ui.colored_label(palette.error.fg, t(lang, TextKey::SyncPathHint));
             }
+            let overlap = absolute
+                && snapshot.sync_status.roots.iter().any(|root| {
+                    let current = std::path::Path::new(path);
+                    let linked = std::path::Path::new(&root.local_path);
+                    current.starts_with(linked) || linked.starts_with(current)
+                });
+            if overlap {
+                ui.colored_label(palette.error.fg, t(lang, TextKey::SyncOverlappingFolder));
+            }
             let can_add = absolute
+                && !overlap
                 && !state.selected_account_id.is_empty()
                 && !state.drive_id_input.trim().is_empty()
                 && !state.remote_folder_input.trim().is_empty()
@@ -582,7 +604,7 @@ fn render_sync_root_row(
                 } else if root.paused {
                     (t(lang, TextKey::BadgePaused), palette.paused)
                 } else {
-                    (t(lang, TextKey::BadgeSynced), palette.synced)
+                    (t(lang, TextKey::SyncAutomatic), palette.synced)
                 };
                 status_badge(ui, badge.0, badge.1);
                 ui.add_space(Spacing::XS);
@@ -613,12 +635,6 @@ fn render_sync_root_row(
 
             ui.add_space(Spacing::XS);
             ui.horizontal_wrapped(|ui| {
-                if !root.paused && ui.button(t(lang, TextKey::SyncNowButton)).clicked() {
-                    bridge.send(DaemonCommand::TriggerSyncNow {
-                        account_id: root.account_id.clone(),
-                        root_id: root.root_id.clone(),
-                    });
-                }
                 let pause_label = if root.paused {
                     t(lang, TextKey::TransfersResume)
                 } else {
@@ -802,6 +818,20 @@ mod tests {
     use crate::theme::{ResolvedTheme, apply_theme};
     use clonedrive_ipc::SyncStatusDto;
     use std::time::Duration;
+
+    #[test]
+    fn first_folder_suggestion_skips_existing_data_and_dangling_links() {
+        let dir = std::env::temp_dir().join(format!("clonedrive-folder-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::create_dir(dir.join("CloneDrive")).unwrap();
+        std::os::unix::fs::symlink(dir.join("missing"), dir.join("CloneDrive 2")).unwrap();
+        assert_eq!(
+            suggested_folder(&dir).as_deref(),
+            dir.join("CloneDrive 3").to_str()
+        );
+        assert!(!dir.join("CloneDrive 3").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn td01_mass_delete_confirmation_is_never_preselected() {

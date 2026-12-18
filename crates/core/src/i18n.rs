@@ -243,7 +243,8 @@ pub enum TextKey {
     SyncAddRootButton,
     SyncSaveConfigButton,
     SyncRemoveRootButton,
-    SyncNowButton,
+    SyncAutomatic,
+    SyncOverlappingFolder,
     SyncPauseAllButton,
     SyncResumeAllButton,
     SyncEmptyRoots,
@@ -451,7 +452,8 @@ pub const ALL_TEXT_KEYS: &[TextKey] = &[
     TextKey::SyncAddRootButton,
     TextKey::SyncSaveConfigButton,
     TextKey::SyncRemoveRootButton,
-    TextKey::SyncNowButton,
+    TextKey::SyncAutomatic,
+    TextKey::SyncOverlappingFolder,
     TextKey::SyncPauseAllButton,
     TextKey::SyncResumeAllButton,
     TextKey::SyncEmptyRoots,
@@ -560,7 +562,7 @@ const fn translate_en(key: TextKey) -> &'static str {
             "No Google accounts are linked yet. Enter your own Google Cloud Desktop Client ID and Client Secret below to sign in via your default browser."
         }
         TextKey::FilesLoading => "Loading files…",
-        TextKey::SyncAdvanced => "Drive and folder IDs",
+        TextKey::SyncAdvanced => "Advanced options",
         TextKey::SyncDriveId => "Drive ID",
         TextKey::SyncPathHint => "Enter an absolute path to a local folder.",
         TextKey::SyncChooseFolders => "Choose folders",
@@ -701,14 +703,17 @@ const fn translate_en(key: TextKey) -> &'static str {
             "Selected subtrees (comma-separated, deselecting never deletes cloud)"
         }
         TextKey::SyncExcludeRulesLabel => "Exclude rules (.clonedriveignore, one pattern per line)",
-        TextKey::SyncAddRootButton => "Add folder",
+        TextKey::SyncAddRootButton => "Start syncing",
+        TextKey::SyncOverlappingFolder => {
+            "Choose a separate folder outside the folders already linked."
+        }
         TextKey::SyncSaveConfigButton => "Save Rules",
         TextKey::SyncRemoveRootButton => "Unlink Folder",
-        TextKey::SyncNowButton => "Sync Now",
+        TextKey::SyncAutomatic => "Automatic sync",
         TextKey::SyncPauseAllButton => "Pause Sync",
         TextKey::SyncResumeAllButton => "Resume Sync",
         TextKey::SyncEmptyRoots => {
-            "Choose a folder to sync changes between this computer and Drive."
+            "Choose where to keep your files. By default, this folder and My Drive sync automatically in both directions, even with the window closed."
         }
         TextKey::SyncConflictsTitle => "Conflict Resolver",
         TextKey::SyncNoConflicts => "No unresolved sync conflicts.",
@@ -744,9 +749,7 @@ const fn translate_en(key: TextKey) -> &'static str {
         TextKey::FuseMountedBadge => "Mounted",
         TextKey::FuseUnmountedBadge => "Unmounted",
         TextKey::DesktopSectionTitle => "Linux Desktop Integration",
-        TextKey::DesktopAutostartToggle => {
-            "Start background daemon on login (systemd --user / XDG)"
-        }
+        TextKey::DesktopAutostartToggle => "Start CloneDrive in the background when I sign in",
         TextKey::DesktopNotificationsToggle => {
             "Desktop notifications for conflicts & critical alerts"
         }
@@ -818,7 +821,7 @@ const fn translate_pt_br(key: TextKey) -> &'static str {
             "Nenhuma conta Google vinculada ainda. Informe abaixo o seu próprio Client ID e Client Secret Desktop do Google Cloud para entrar pelo navegador padrão."
         }
         TextKey::FilesLoading => "Carregando arquivos…",
-        TextKey::SyncAdvanced => "IDs do Drive e da pasta",
+        TextKey::SyncAdvanced => "Opções avançadas",
         TextKey::SyncDriveId => "ID do Drive",
         TextKey::SyncPathHint => "Informe o caminho completo de uma pasta local.",
         TextKey::SyncChooseFolders => "Escolher pastas",
@@ -965,14 +968,15 @@ const fn translate_pt_br(key: TextKey) -> &'static str {
         TextKey::SyncExcludeRulesLabel => {
             "Regras de exclusão (.clonedriveignore, um padrão por linha)"
         }
-        TextKey::SyncAddRootButton => "Adicionar pasta",
+        TextKey::SyncAddRootButton => "Iniciar sincronização",
+        TextKey::SyncOverlappingFolder => "Escolha uma pasta separada das que já estão vinculadas.",
         TextKey::SyncSaveConfigButton => "Salvar regras",
         TextKey::SyncRemoveRootButton => "Desvincular pasta",
-        TextKey::SyncNowButton => "Sincronizar agora",
+        TextKey::SyncAutomatic => "Sincronização automática",
         TextKey::SyncPauseAllButton => "Pausar sync",
         TextKey::SyncResumeAllButton => "Retomar sync",
         TextKey::SyncEmptyRoots => {
-            "Escolha uma pasta para sincronizar as alterações entre este computador e o Drive."
+            "Escolha onde guardar seus arquivos. Por padrão, esta pasta e o Meu Drive são sincronizados automaticamente nos dois sentidos, mesmo com a janela fechada."
         }
         TextKey::SyncConflictsTitle => "Conflitos",
         TextKey::SyncNoConflicts => "Nenhum conflito de sincronização pendente.",
@@ -1009,7 +1013,7 @@ const fn translate_pt_br(key: TextKey) -> &'static str {
         TextKey::FuseUnmountedBadge => "Desmontado",
         TextKey::DesktopSectionTitle => "Integração com Desktop Linux",
         TextKey::DesktopAutostartToggle => {
-            "Iniciar daemon em segundo plano no login (systemd --user / XDG)"
+            "Iniciar o CloneDrive em segundo plano ao entrar no Linux"
         }
         TextKey::DesktopNotificationsToggle => {
             "Notificações nativas para conflitos e alertas críticos"

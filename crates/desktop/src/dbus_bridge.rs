@@ -156,7 +156,6 @@ pub(crate) enum DaemonCommand {
         download_kib_s: u64,
     },
     // Bidirectional Sync commands (Stage 05)
-    LoadSyncStatus,
     AddSyncRoot {
         account_id: String,
         drive_id: String,
@@ -181,10 +180,6 @@ pub(crate) enum DaemonCommand {
         account_id: String,
         root_id: String,
         paused: bool,
-    },
-    TriggerSyncNow {
-        account_id: String,
-        root_id: String,
     },
     ResolveConflict {
         account_id: String,
@@ -703,9 +698,6 @@ async fn handle_command(
                 }
             }
         }
-        DaemonCommand::LoadSyncStatus => {
-            refresh_sync(sync, snapshot, ctx).await;
-        }
         DaemonCommand::AddSyncRoot {
             account_id,
             drive_id,
@@ -801,30 +793,6 @@ async fn handle_command(
                         let verb = if paused { "Paused" } else { "Resumed" };
                         update_snapshot(snapshot, ctx, |s| {
                             s.sync_feedback = Some(Ok(format!("{verb} {n} sync root(s)")));
-                        });
-                        refresh_sync(sync, snapshot, ctx).await;
-                    }
-                    Err(err) => set_sync_err(snapshot, ctx, err),
-                }
-            } else {
-                set_sync_err(snapshot, ctx, "Sync1 D-Bus proxy unavailable");
-            }
-        }
-        DaemonCommand::TriggerSyncNow {
-            account_id,
-            root_id,
-        } => {
-            if let Some(sp) = sync {
-                match sp.trigger_sync_now(&account_id, &root_id).await {
-                    Ok(runs) => {
-                        let up: u64 = runs.iter().map(|r| r.uploaded).sum();
-                        let dn: u64 = runs.iter().map(|r| r.downloaded).sum();
-                        let cf: u64 = runs.iter().map(|r| r.conflicts_recorded).sum();
-                        let gates: usize = runs.iter().map(|r| r.blocked_gate_ids.len()).sum();
-                        update_snapshot(snapshot, ctx, |s| {
-                            s.sync_feedback = Some(Ok(format!(
-                                "Sync complete: {up} up, {dn} down, {cf} conflict(s), {gates} mass-delete gate(s)"
-                            )));
                         });
                         refresh_sync(sync, snapshot, ctx).await;
                     }
