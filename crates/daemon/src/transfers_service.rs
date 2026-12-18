@@ -10,7 +10,9 @@ use clonedrive_storage::{
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+type LiveSpeeds = Arc<Mutex<HashMap<JobId, (u64, Instant)>>>;
 use tokio::sync::{Notify, mpsc};
 use zbus::fdo;
 use zbus::object_server::SignalEmitter;
@@ -28,7 +30,7 @@ pub struct TransfersService {
     orchestrator: Arc<MultiAccountOrchestrator>,
     config_path: PathBuf,
     config: Arc<Mutex<AppConfig>>,
-    live_speeds: Arc<Mutex<HashMap<JobId, u64>>>,
+    live_speeds: LiveSpeeds,
     change_notify: Arc<Notify>,
     wake_tx: mpsc::UnboundedSender<AccountId>,
 }
@@ -100,16 +102,20 @@ impl TransfersService {
             };
 
             loop {
+                let mut full = false;
                 // Strictly reactive wait: sleep with ZERO CPU wakeups while idle.
                 tokio::select! {
                     ev = progress_rx.recv() => {
                         match ev {
-                            Ok(event) => record_live_speed(&live_speeds, event.job_id, event.state, event.speed_bytes_per_sec),
-                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                            Ok(event) => {
+                                full |= event.state != TransferJobState::Active || event.speed_bytes_per_sec == 0;
+                                record_live_speed(&live_speeds, event.job_id, event.state, event.speed_bytes_per_sec);
+                            },
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => { full = true; }
                             Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                         }
                     }
-                    () = notify.notified() => {}
+                    () = notify.notified() => { full = true; }
                 }
 
                 // Coalesce any burst of events within a 100 ms window (guarantees <= 10 Hz).
@@ -123,17 +129,24 @@ impl TransfersService {
                     tokio::select! {
                         ev = progress_rx.recv() => {
                             match ev {
-                                Ok(event) => record_live_speed(&live_speeds, event.job_id, event.state, event.speed_bytes_per_sec),
-                                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                                Ok(event) => {
+                                full |= event.state != TransferJobState::Active || event.speed_bytes_per_sec == 0;
+                                record_live_speed(&live_speeds, event.job_id, event.state, event.speed_bytes_per_sec);
+                            },
+                                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => { full = true; }
                                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                             }
                         }
-                        () = notify.notified() => {}
+                        () = notify.notified() => { full = true; }
                         () = tokio::time::sleep(remaining) => break,
                     }
                 }
 
-                let (summary, jobs) = service.collect_snapshot("", "").await;
+                // Send active rows during steady progress. Every transition
+                // and lagged receiver gets a complete snapshot for resynchronization.
+                let (summary, jobs) = service
+                    .collect_snapshot("", if full { "" } else { "active" })
+                    .await;
                 let emitter = iface_ref.signal_emitter();
                 if let Err(err) = TransfersService::transfer_progress(emitter, summary, jobs).await
                 {
@@ -193,33 +206,52 @@ impl TransfersService {
                 let Ok(db) = rt.state_db.lock() else {
                     continue;
                 };
-                db.list_transfer_jobs(None).unwrap_or_default()
+                let filter = TransferJobState::parse(&state_norm).ok();
+                if filter.is_some() {
+                    for (state, count) in db.transfer_state_counts().unwrap_or_default() {
+                        match state {
+                            TransferJobState::Active => summary.active_count += count,
+                            TransferJobState::Queued => summary.queued_count += count,
+                            TransferJobState::Paused => summary.paused_count += count,
+                            TransferJobState::Completed => summary.completed_count += count,
+                            TransferJobState::Failed => summary.failed_count += count,
+                            TransferJobState::Cancelled => summary.cancelled_count += count,
+                        }
+                    }
+                }
+                db.list_transfer_jobs(filter).unwrap_or_default()
             };
 
             for rec in records {
                 let speed = if rec.state == TransferJobState::Active {
-                    speeds.get(&rec.job_id).copied().unwrap_or(0)
+                    speeds
+                        .get(&rec.job_id)
+                        .filter(|(_, at)| at.elapsed() < Duration::from_secs(3))
+                        .map_or(0, |(speed, _)| *speed)
                 } else {
                     0
                 };
-                match rec.state {
-                    TransferJobState::Active => {
-                        summary.active_count += 1;
-                        summary.total_bytes_active =
-                            summary.total_bytes_active.saturating_add(rec.total_bytes);
-                        summary.transferred_bytes_active = summary
-                            .transferred_bytes_active
-                            .saturating_add(rec.transferred_bytes);
-                        summary.aggregate_speed_bytes_per_sec =
-                            summary.aggregate_speed_bytes_per_sec.saturating_add(speed);
+                if state_norm.is_empty() || state_norm == "all" {
+                    match rec.state {
+                        TransferJobState::Active => {
+                            summary.active_count += 1;
+                        }
+                        TransferJobState::Queued => summary.queued_count += 1,
+                        TransferJobState::Paused => summary.paused_count += 1,
+                        TransferJobState::Completed => summary.completed_count += 1,
+                        TransferJobState::Failed => summary.failed_count += 1,
+                        TransferJobState::Cancelled => summary.cancelled_count += 1,
                     }
-                    TransferJobState::Queued => summary.queued_count += 1,
-                    TransferJobState::Paused => summary.paused_count += 1,
-                    TransferJobState::Completed => summary.completed_count += 1,
-                    TransferJobState::Failed => summary.failed_count += 1,
-                    TransferJobState::Cancelled => summary.cancelled_count += 1,
                 }
-
+                if rec.state == TransferJobState::Active {
+                    summary.total_bytes_active =
+                        summary.total_bytes_active.saturating_add(rec.total_bytes);
+                    summary.transferred_bytes_active = summary
+                        .transferred_bytes_active
+                        .saturating_add(rec.transferred_bytes);
+                    summary.aggregate_speed_bytes_per_sec =
+                        summary.aggregate_speed_bytes_per_sec.saturating_add(speed);
+                }
                 let include = state_norm.is_empty()
                     || state_norm == "all"
                     || rec.state.as_str() == state_norm;
@@ -253,7 +285,7 @@ impl TransfersService {
     }
 
     async fn get_transfer_summary(&self) -> fdo::Result<TransferQueueSummaryDto> {
-        let (summary, _jobs) = self.collect_snapshot("", "").await;
+        let (summary, _jobs) = self.collect_snapshot("", "active").await;
         Ok(summary)
     }
 
@@ -692,7 +724,7 @@ fn claim_available_job(
 
 fn spawn_transfer_scheduler(
     orchestrator: Arc<MultiAccountOrchestrator>,
-    live_speeds: Arc<Mutex<HashMap<JobId, u64>>>,
+    live_speeds: LiveSpeeds,
     change_notify: Arc<Notify>,
     mut wake_rx: mpsc::UnboundedReceiver<AccountId>,
 ) {
@@ -794,15 +826,10 @@ fn spawn_transfer_scheduler(
     });
 }
 
-fn record_live_speed(
-    live_speeds: &Arc<Mutex<HashMap<JobId, u64>>>,
-    job_id: JobId,
-    state: TransferJobState,
-    speed: u64,
-) {
+fn record_live_speed(live_speeds: &LiveSpeeds, job_id: JobId, state: TransferJobState, speed: u64) {
     if let Ok(mut map) = live_speeds.lock() {
         if state == TransferJobState::Active {
-            map.insert(job_id, speed);
+            map.insert(job_id, (speed, Instant::now()));
         } else {
             map.remove(&job_id);
         }

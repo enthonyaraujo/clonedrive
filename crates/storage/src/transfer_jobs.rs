@@ -228,6 +228,22 @@ impl AccountStateDb {
             .transpose()
     }
 
+    /// Queue totals from the state index without decoding paths or history records.
+    pub fn transfer_state_counts(&self) -> Result<Vec<(TransferJobState, u64)>, StorageError> {
+        let mut stmt = self
+            .connection()
+            .prepare_cached("SELECT state, count(*) FROM transfer_jobs GROUP BY state")?;
+        let mut rows = stmt.query([])?;
+        let mut counts = Vec::with_capacity(6);
+        while let Some(row) = rows.next()? {
+            counts.push((
+                TransferJobState::parse(&row.get::<_, String>(0)?)?,
+                row.get::<_, i64>(1)?.unsigned_abs(),
+            ));
+        }
+        Ok(counts)
+    }
+
     /// Lists transfer jobs, optionally filtered by state, ordered by priority DESC then creation ASC.
     pub fn list_transfer_jobs(
         &self,
@@ -238,7 +254,7 @@ impl AccountStateDb {
             let sql = format!(
                 "SELECT {SELECT_JOB_COLS} FROM transfer_jobs WHERE state = ?1 ORDER BY priority DESC, created_at ASC, job_id ASC"
             );
-            let mut stmt = self.connection().prepare(&sql)?;
+            let mut stmt = self.connection().prepare_cached(&sql)?;
             let rows = stmt.query_map([state.as_str()], map_raw_job)?;
             for row in rows {
                 out.push(parse_raw_job(row?)?);
@@ -247,7 +263,7 @@ impl AccountStateDb {
             let sql = format!(
                 "SELECT {SELECT_JOB_COLS} FROM transfer_jobs ORDER BY priority DESC, created_at ASC, job_id ASC"
             );
-            let mut stmt = self.connection().prepare(&sql)?;
+            let mut stmt = self.connection().prepare_cached(&sql)?;
             let rows = stmt.query_map([], map_raw_job)?;
             for row in rows {
                 out.push(parse_raw_job(row?)?);

@@ -617,6 +617,8 @@ pub trait Transfers {
 
     /// Batched transfer progress signal throttled to `<= 10 Hz` ONLY while transfers are active
     /// or transitioning state (strictly zero emissions when idle).
+    /// Steady progress can contain just the active rows. Transitions send the
+    /// full list. Use `ListTransfers` to recover from missed transitions.
     #[zbus(signal)]
     fn transfer_progress(
         &self,

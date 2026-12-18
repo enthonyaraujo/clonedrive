@@ -274,6 +274,47 @@ pub(crate) struct DaemonSnapshot {
 }
 
 impl DaemonSnapshot {
+    // The daemon sorts active jobs first. Replace just that prefix when the
+    // history is unchanged, or request a full refresh after a missed transition.
+    fn apply_transfer_progress(
+        &mut self,
+        summary: TransferQueueSummaryDto,
+        jobs: Vec<TransferJobDto>,
+    ) -> bool {
+        let total = summary.active_count
+            + summary.queued_count
+            + summary.paused_count
+            + summary.completed_count
+            + summary.failed_count
+            + summary.cancelled_count;
+        if jobs.len() as u64 == total {
+            self.transfer_jobs = jobs;
+        } else {
+            let current = &self.transfer_summary;
+            if self.transfer_jobs.len() as u64 != total
+                || jobs.len() as u64 != summary.active_count
+                || current.active_count != summary.active_count
+                || current.queued_count != summary.queued_count
+                || current.paused_count != summary.paused_count
+                || current.failed_count != summary.failed_count
+                || current.cancelled_count != summary.cancelled_count
+                || jobs.iter().any(|j| {
+                    j.state != "active"
+                        || !self.transfer_jobs[..jobs.len()]
+                            .iter()
+                            .any(|old| old.job_id == j.job_id && old.account_id == j.account_id)
+                })
+            {
+                return false;
+            }
+            for (old, new) in self.transfer_jobs.iter_mut().zip(jobs) {
+                *old = new;
+            }
+        }
+        self.transfer_summary = summary;
+        true
+    }
+
     fn select_files_account(&mut self, account: &str) {
         if self.files_account.as_deref() == Some(account) {
             return;
@@ -533,12 +574,14 @@ async fn run_dbus_loop(
                     if let Ok(args) = signal.args() {
                         let new_summary = args.summary;
                         let new_jobs = args.jobs;
-                        // Reactive wakeup ONLY on real batched (<=10 Hz) transfer telemetry!
+                        let mut refresh = false;
                         update_snapshot(&snapshot, &ctx, |s| {
                             s.connected = true;
-                            s.transfer_summary = new_summary;
-                            s.transfer_jobs = new_jobs;
+                            refresh = !s.apply_transfer_progress(new_summary, new_jobs);
                         });
+                        if refresh {
+                            refresh_transfers(transfers_proxy.as_ref(), &snapshot, &ctx).await;
+                        }
                     }
                 } else {
                     transfer_stream = None;
@@ -1613,6 +1656,25 @@ async fn read_portal_prefers_dark(connection: &zbus::Connection) -> Option<bool>
 #[cfg(test)]
 mod account_tests {
     use super::*;
+
+    #[test]
+    fn active_progress_preserves_history_and_detects_missed_changes() {
+        use crate::transfers_view::build_four_concurrent_transfers_bench as fixture;
+        let mut snapshot = DaemonSnapshot::default();
+        let (mut summary, mut jobs) = fixture(1, 10);
+        let mut past = fixture(10, 10).1.remove(0);
+        past.job_id = "history".into();
+        jobs.push(past.clone());
+        summary.completed_count = 1;
+        assert!(snapshot.apply_transfer_progress(summary.clone(), jobs));
+        let (_, mut update) = fixture(2, 10);
+        assert!(snapshot.apply_transfer_progress(summary.clone(), update.clone()));
+        assert_eq!(snapshot.transfer_jobs[..4], update);
+        assert_eq!(snapshot.transfer_jobs[4], past);
+        update[0].account_id = "other".into();
+        assert!(!snapshot.apply_transfer_progress(summary, update));
+        assert_eq!(snapshot.transfer_jobs[4], past);
+    }
 
     #[test]
     fn removal_reports_a_closed_worker_and_ignores_duplicate_requests() {
