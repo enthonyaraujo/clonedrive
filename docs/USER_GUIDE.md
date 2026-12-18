@@ -54,6 +54,8 @@ Choose **Cancel** or press Esc to close the dialog without sending a request. Ch
 
 **Overview** shows sync status and transfer progress. The green connection indicator refers to the background service. A linked folder can still be paused. Choose **Manage folders** to inspect each folder. The queue follows active or paused jobs, queued jobs, errors or cancellations, then completed jobs until you choose a tab. Batch actions appear when several jobs qualify. Use the sliders beside **Transfers** to change bandwidth limits.
 
+Binary downloads from the file browser appear in **Transfers**. When both the size and a measured rate are available, the row estimates time remaining. Independent mirror downloads can overlap within the existing account and global limits. A file of at least 16 MiB with a Drive SHA-256 can use two concurrent 8 MiB ranges when a spare slot is available. Bandwidth caps, busy queues and slow connections favor a single stream. A changed local destination or a checksum error stops replacement. Review the error and local edits before retrying.
+
 The sidebar shows the selected account’s cloud storage. Hover over the usage figures for Drive and Trash details. In narrow or short windows, open the storage icon at the bottom of the navigation rail. **Accounts & Settings → Storage** covers the local cache and virtual drive. Change the language or theme under **Appearance** (`Ctrl+,`).
 
 - In **My Drive**, open the destination folder and choose **New → Upload**. Select a local file in the Linux file chooser and confirm to start the upload. Cancelling sends nothing. If you switch accounts, drives, folders or views before confirming, start the selection again in the intended folder.
@@ -78,7 +80,7 @@ Open **Choose folders** and check the account. The first setup suggests an unuse
 
 **Full Mirror** syncs ordinary files in both directions with My Drive by default. Select **Selective** to limit the download to specific subtrees. Native Google Docs, Sheets and Slides remain available through the file browser. Expand **Advanced options** for exclusion rules and custom Drive or folder IDs. Select **Start syncing** once.
 
-The service scans the linked folder on startup and watches for local edits. It checks Drive every 30 seconds by default, relaxing to three minutes after three quiet cycles. Missing network access, system sleep or transient errors can delay a pass. The service retries automatically and reconciles changes made while it was stopped. The GUI can stay closed. Pausing a folder suspends its automatic sync until you resume it. Unlinking stops future sync for that folder.
+The service scans the linked folder on startup and watches for local edits. It checks Drive every 30 seconds by default, relaxing to one minute after three quiet cycles. Missing network access, system sleep or transient errors can delay a pass. The service retries automatically and reconciles changes made while it was stopped. The GUI can stay closed. Pausing a folder suspends its automatic sync until you resume it. Unlinking stops future sync for that folder.
 
 In **Sync**, use **Add folder** to link another location. The pause or resume icon applies to its own row. Open **More options** on that row to edit folder rules or unlink the folder. Safety controls remain available in **Sync**.
 
