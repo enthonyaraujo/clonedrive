@@ -4,7 +4,7 @@
 
 CloneDrive is a native Google Drive client for Linux. Keep selected folders in sync, work offline or browse your entire Drive from your file manager. Sync and transfers continue when you close the window.
 
-![CloneDrive showing files and folders in My Drive with sample data](docs/images/clonedrive-en.png)
+![CloneDrive overview showing four sample transfers](docs/images/clonedrive-pt-BR.png)
 
 ## Choose how to access your files
 
