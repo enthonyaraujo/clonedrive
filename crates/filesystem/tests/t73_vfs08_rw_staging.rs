@@ -70,6 +70,7 @@ async fn t73_rw_create_write_truncate_mkdir_rename_trash_and_dirty_lru_protectio
 
     let tmp = TempDir::new().expect("tempdir");
     let fake_drive = Arc::new(FakeDriveServer::start().await);
+    seed_delete_fixture(&fake_drive);
     fake_drive.with_state(|st| {
         st.seed_file(
             "to_trash",
@@ -231,6 +232,7 @@ async fn t73_vfs08_unlink_while_open_and_editor_safe_save_rename_over_open() {
 
     let tmp = TempDir::new().expect("tempdir");
     let fake_drive = Arc::new(FakeDriveServer::start().await);
+    seed_delete_fixture(&fake_drive);
     fake_drive.with_state(|st| {
         st.seed_file(
             "ephemeral_id",
@@ -501,4 +503,40 @@ async fn t73_conflict_preservation_and_ts14_multithreaded_concurrency() {
     tokio::task::spawn_blocking(move || session.unmount())
         .await
         .expect("clean unmount");
+}
+
+// Exercise normal unlink below the 20% circuit breaker, even in a small test drive.
+fn seed_delete_fixture(server: &FakeDriveServer) {
+    server.with_state(|st| {
+        for n in 0..5 {
+            let id = format!("retained-{n}");
+            st.seed_file(&id, &id, "root", "text/plain", vec![1], None);
+        }
+    });
+}
+
+#[test]
+fn tiny_mount_still_blocks_a_delete_above_twenty_percent() {
+    let tmp = TempDir::new().unwrap();
+    let db = AccountStateDb::open(&tmp.path().join("state.sqlite")).unwrap();
+    let db = Arc::new(Mutex::new(db));
+    let guard = clonedrive_filesystem::FuseMassDeletionGuard::new(
+        clonedrive_sync_engine::MassDeletionPolicy::default(),
+    );
+    assert!(matches!(
+        guard.check_and_record_delete(&db),
+        Err(
+            clonedrive_filesystem::FilesystemError::MassDeletionBlocked {
+                delete_count: 1,
+                total_tracked: 1
+            }
+        )
+    ));
+    let pending = db
+        .lock()
+        .unwrap()
+        .list_pending_mass_deletion_gates()
+        .unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].root_id, "fuse");
 }
