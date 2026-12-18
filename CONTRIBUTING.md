@@ -1,5 +1,7 @@
 # Contributing to clonedrive
 
+[Português (Brasil)](docs/pt-BR/CONTRIBUTING.md)
+
 Thank you for contributing! Please review [AGENTS.md](AGENTS.md) and [docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) before opening a pull request.
 
 ## Engineering Rules

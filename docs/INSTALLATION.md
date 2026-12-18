@@ -1,12 +1,18 @@
 # Installation, Upgrade & Uninstallation Guide
 
+[Português (Brasil)](pt-BR/INSTALLATION.md)
+
 **Project:** CloneDrive (Native Linux Google Drive Client in Rust)  
-**Supported Platforms:** Fedora Linux (RPM / COPR), Ubuntu & Debian (DEB), Arch Linux (AUR), and Source Build  
+**Supported Platforms:** Fedora Linux (RPM), Ubuntu & Debian (DEB), Arch Linux (pacman), and source builds<br>
 **Runtime Privileges:** **Zero root privileges required at runtime** (runs strictly as your unprivileged Linux user session).
 
 ---
 
 ## 1. Prerequisites (All Distributions)
+
+Download your x86-64 package and its matching `.sha256` file from [CloneDrive 1.0.0](https://github.com/enthonyaraujo/clonedrive/releases/tag/v1.0.0). Run the commands in that directory. Stop if verification fails. The packages are unsigned. SHA-256 detects changed bytes but does not authenticate the publisher.
+
+On Debian, Ubuntu and Arch, after an upgrade run `systemctl --user daemon-reload` and `systemctl --user try-restart clonedrived.service` in your desktop session. Reopen the GUI to load an update.
 
 - **Linux Kernel FUSE3:** `/dev/fuse` and `fusermount3` (`fuse3` package — installed automatically by native packages).
 - **Session Secret Service:** `gnome-keyring` (GNOME) or `kwallet` (KDE Plasma) providing `org.freedesktop.secrets` for encrypted OAuth token storage (`oo7`). CloneDrive fails closed if Secret Service is unavailable and never stores plaintext tokens on disk.
@@ -76,22 +82,16 @@ sudo apt purge clonedrive
 
 ---
 
-## 4. Arch Linux (AUR)
+## 4. Arch Linux
 
-### Install / Upgrade via `PKGBUILD`
-
-```bash
-cd packaging/aur
-makepkg -si
-```
-
-Or with an AUR helper once published:
+### Install or upgrade the release package
 
 ```bash
-paru -S clonedrive
-# or
-yay -S clonedrive
+sha256sum -c clonedrive-1.0.0-1-x86_64.pkg.tar.zst.sha256
+sudo pacman -U ./clonedrive-1.0.0-1-x86_64.pkg.tar.zst
 ```
+
+Build locally from the repository with `./packaging/aur/build-arch-bin-pkg.sh 1.0.0 dist`. The release package installs directly with pacman.
 
 ### Uninstall (Arch Linux)
 
@@ -132,7 +132,7 @@ Launch the desktop UI from your application menu (**CloneDrive**) or run:
 clonedrive-gui
 ```
 
-Configure your Google account in **Accounts -> Add Account** using **Personal / Testing Mode** or **BYOC** (`docs/security/OAUTH_BYOC_GUIDE.md`).
+Configure your Google account in **Accounts -> Add Account** using **Personal / Testing Mode** or **BYOC** ([OAuth setup](security/OAUTH_BYOC_GUIDE.md)).
 
 ---
 
@@ -146,7 +146,7 @@ If you want to permanently remove CloneDrive's local configuration, SQLite metad
 rm -rf ~/.config/clonedrive ~/.local/state/clonedrive ~/.cache/clonedrive
 ```
 
-To also remove stored OAuth tokens from your Linux keyring, sign out first via `clonedrive-cli auth logout` before uninstalling, or delete entries labeled `app=clonedrive` in GNOME Passwords & Keys (`seahorse`) / KWalletManager.
+To also remove stored OAuth tokens from your Linux keyring, sign out first via `clonedrive-cli auth logout <ACCOUNT_ID>` before uninstalling, or delete entries labeled `app=clonedrive` in GNOME Passwords & Keys (`seahorse`) / KWalletManager.
 
 ---
 

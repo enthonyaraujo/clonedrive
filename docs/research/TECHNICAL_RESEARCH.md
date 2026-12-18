@@ -1,5 +1,7 @@
 # Technical Research — Native Linux Google Drive Client in Rust
 
+[Português (Brasil)](../pt-BR/research/TECHNICAL_RESEARCH.md)
+
 **Stage:** 00 — Research & Planning  
 **Date:** 2026-12-08  
 **Target Platform:** Linux (Primary validation environment: Fedora Linux 45 Workstation, Wayland/GNOME 51.1, Kernel 7.3.7)  

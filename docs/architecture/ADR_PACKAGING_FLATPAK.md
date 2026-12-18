@@ -1,5 +1,7 @@
 # ADR: Linux Packaging Strategy — Native Packages vs. AppImage (`LNX-10`) & Flatpak (`LNX-11`)
 
+[Português (Brasil)](../pt-BR/architecture/ADR_PACKAGING_FLATPAK.md)
+
 **Status:** Accepted (Stage 10 — `T10.1`)  
 **Date:** 2026-12-15  
 **Scope:** Distribution architecture for `clonedrived`, `clonedrive-gui`, `clonedrive-cli`, `systemd --user`, D-Bus activation, MIME handlers, and unprivileged FUSE3 virtual drive mounting.

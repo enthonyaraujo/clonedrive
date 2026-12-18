@@ -1,5 +1,7 @@
 # Testing & Verification Strategy
 
+[Português (Brasil)](pt-BR/TEST_STRATEGY.md)
+
 **Stage:** 00 — Research & Planning  
 **Date:** 2026-12-08  
 **Status:** Draft for Stage 00 Approval

@@ -1,5 +1,15 @@
 # Traceability Matrix — Requirements, Threats, Performance, Tests & Trello Tasks
 
+[Português (Brasil)](../pt-BR/audits/TRACEABILITY_MATRIX.md)
+
+## Linux x86-64 release validation — 2026-12-18
+
+This assessment supersedes the Fedora-only scope below. Disposable containers verified RPM on Fedora 45, DEB on Debian 12 and Ubuntu 24.04, and the pacman package on Arch Linux. Checks covered dependency-resolving installation, dynamic libraries for all three binaries, CLI version and completions, integration files, removal and preservation of sentinel user files. Container checks did not exercise a full graphical session.
+
+[Fedora CI](https://github.com/enthonyaraujo/clonedrive/actions/runs/50364205469) passed with SHA-256 checkout. The local suite had 177 passes, zero failures and one ignored test. Audits passed with maintenance warnings for `ttf-parser`, `zbus_names`, `zvariant` and `zvariant_derive`. Packages have SHA-256 checksums and are unsigned. The 24-hour soak was stopped early and full live Google account verification remains pending.
+
+### Earlier assessments
+
 **Stage:** 10 — Packaging, OAuth Compliance & v1.0.0 Release Preparation (Complete — `T10.1`–`T10.3` Verified; Awaiting Maintainer Tag/Push Authorization)  
 **Date:** 2026-12-15  
 **Trello Board:** `https://trello.com/b/sF4gup9J/google-drive-linux`  
@@ -9,10 +19,10 @@
 
 | Requirements | Implementation | Verification |
 |---|---|---|
-| LNX-05 | `9a7d618` resolves the current local root, then an active FUSE mount, with a GUI fallback. | Folder selection unit test and private D-Bus menu click with an instrumented desktop opener passed. |
-| XFER-02 through XFER-04, PERF-10 | `61be4dc` distinguishes service stops from cancellations, checks local versions and reconciler ownership, and probes the persisted session. | Restart with concurrent upload/download and stale offset, schema 5 migration, explicit pause and changed content tests passed. |
-| SYNC-09, VFS-08 | `e02aa61` separates normal FUSE unlink from the deletion guard case. | Four write-back and protection tests passed, including live mounts. |
-| REL-01 through REL-06 | `aa3ef5a` marks active user daemons for restart on Fedora RPM upgrades. | 177 passed, zero failed, one interrupted soak. See the [candidate report](RELEASE_READINESS_v1.0.0.md) for the outstanding gates and test boundaries. |
+| LNX-05 | `28ce554dc30a` resolves the current local root, then an active FUSE mount, with a GUI fallback. | Folder selection unit test and private D-Bus menu click with an instrumented desktop opener passed. |
+| XFER-02 through XFER-04, PERF-10 | `114987f5c0f3` distinguishes service stops from cancellations, checks local versions and reconciler ownership, and probes the persisted session. | Restart with concurrent upload/download and stale offset, schema 5 migration, explicit pause and changed content tests passed. |
+| SYNC-09, VFS-08 | `9e03fca49e2d` separates normal FUSE unlink from the deletion guard case. | Four write-back and protection tests passed, including live mounts. |
+| REL-01 through REL-06 | `2861d69de35b` marks active user daemons for restart on Fedora RPM upgrades. | 177 passed, zero failed, one interrupted soak. See the [candidate report](RELEASE_READINESS_v1.0.0.md) for the outstanding gates and test boundaries. |
 
 
 > **Scope Note:** Tracks all **66 verified functional parity capabilities** from `docs/audits/FUNCTIONAL_PARITY.md` (correcting the initial 56-item summary count error), all **24 STRIDE security threats** (`T-S01`..`T-E03`), all **10 performance targets** (`PERF-01`..`PERF-10`), all **16 mandatory test scenarios** (`TS-01`..`TS-16`), and all **6 v1.0.0 release criteria** (`REL-01`..`REL-06`) mapped 1:1 to Trello task IDs (`T0.1`..`T10.3`).
@@ -211,7 +221,7 @@ Formatting, locked workspace check, strict Clippy, Cargo Audit and Cargo Deny pa
 
 ## Responsive desktop workspace (2026-12-18)
 
-- `5fa053f` covers the native egui shell, overview, transfer queue, file destinations, sync folders, accounts and settings. The UI continues to use the existing D-Bus operations. The overview follows useful queue activity until a tab is explicitly selected. A regression test covers queued, paused, cancelled and completed states and manual selection.
+- `1b21d38e0d64` covers the native egui shell, overview, transfer queue, file destinations, sync folders, accounts and settings. The UI continues to use the existing D-Bus operations. The overview follows useful queue activity until a tab is explicitly selected. A regression test covers queued, paused, cancelled and completed states and manual selection.
 - An isolated development build with synthetic snapshots exercised all eight destinations, four settings tabs, long names, both themes, list/grid modes and details placement at widths from 520 to 1920 logical pixels. Screenshots in the local package directory are illustrative. No production account, real Google activity or user settings were used for those captures.
 - Formatting, all-target check, strict Clippy, optimized build, audit (four allowed warnings) and deny passed. The workspace suite passed 143 tests, including all 12 desktop tests. Eight native mount tests failed with `fusermount3: mount failed: Operation not permitted` in t71–t74. The opt-in 24-hour soak was skipped.
 - Smoke tests opened the optimized client on X11 and Wayland with temporary profiles. The disconnected startup screen recorded two and one extra repaints respectively in the four-second idle samples. The in-process four-transfer rendering test passed its frame-rate and idle assertions. Longer on-screen benchmarks timed out in this session. An eight-frame Xwayland run recorded 1.2 FPS and zero extra repaints in 1.5 seconds after completion. The short Wayland run timed out too. Native frame rate on an unobscured desktop remains unverified.
@@ -219,14 +229,14 @@ Formatting, locked workspace check, strict Clippy, Cargo Audit and Cargo Deny pa
 
 ## Account removal confirmation (2026-12-18)
 
-- `AUTH-04`, `AUTH-06`, `LNX-01` — `de451e7` replaces inline removal options with a blocking, account-specific dialog. Only an explicit confirmation sends the request. The UI reports progress and the outcome separately from login errors. The first-click regression test failed before the change and passed afterward. A second test covers duplicate requests and a closed worker channel.
+- `AUTH-04`, `AUTH-06`, `LNX-01` — `7091532d9481` replaces inline removal options with a blocking, account-specific dialog. Only an explicit confirmation sends the request. The UI reports progress and the outcome separately from login errors. The first-click regression test failed before the change and passed afterward. A second test covers duplicate requests and a closed worker channel.
 - The optimized GUI ran against a temporary D-Bus service in isolated Xwayland. Pointer clicks opened the dialog, cancelled without a call, confirmed one simulated failure and retried successfully. The final screen displayed the disconnect result. The test double verified the target account, remote revocation enabled and purge disabled. Dark and light previews covered 520 × 420 and 1120 × 720. No real account was used in the test.
 - Formatting, check, strict Clippy, audit (four allowed warnings), deny, optimized build and RPM/DEB/Arch verification passed. The concurrent workspace run passed 144 tests with one soak skipped, eight FUSE mount failures (operation not permitted) and one intermittent idle assertion. All 14 desktop tests passed on an isolated serial rerun. Native four-second idle samples had input and 13 extra X11 repaints and two extra Wayland repaints. Zero idle redraws remain unverified.
 - Local builds and example screenshots are in `dist/1.0.0-desconexao-20261218/`. No installation, push or release publication.
 
 ## Approved desktop refresh (2026-12-18)
 
-- `9c4857b` applies the approved native design to first run, Overview, the five file destinations, Sync and all four settings sections. Storage follows the selected browsing account in the sidebar. Overview reports the service-wide queue and linked folders. The desktop retains its D-Bus boundary and uses original vector artwork.
+- `06807b9a00ed` applies the approved native design to first run, Overview, the five file destinations, Sync and all four settings sections. Storage follows the selected browsing account in the sidebar. Overview reports the service-wide queue and linked folders. The desktop retains its D-Bus boundary and uses original vector artwork.
 - `FM-02`, `FM-03`, `FM-04`, `FM-11`, `XFER-05`, `SYNC-02` — Isolated Xwayland runs with synthetic snapshots covered both themes, English and Brazilian Portuguese, compact layouts, 125% scaling and a 2560 × 1440 window. Pointer checks opened New, sorted by size, selected an item, opened More options, expanded folder setup and displayed bandwidth settings. They did not send operations to a real Drive account.
 - `AUTH-04`, `SYNC-08`, `PERF-08` — All 17 desktop tests passed, including credential paste, explicit account removal confirmation, conflict and mass-deletion UI, status priority, date labels, sort direction and reactive rendering. The two rendering tests use a local command channel to isolate the UI from asynchronous bus notifications. Separate optimized startup samples recorded four extra repaints on X11 and two on Wayland in four seconds, with input on both. Zero idle redraws on a live desktop remain unverified.
 - Formatting, locked all-target workspace check, strict Clippy, release build, audit (four allowed unmaintained-crate warnings) and deny passed. The isolated workspace run passed 148 tests. All eight failures were FUSE mounting errors in t71–t74 (`Operation not permitted`). The opt-in 24-hour soak was skipped.
@@ -234,7 +244,7 @@ Formatting, locked workspace check, strict Clippy, Cargo Audit and Cargo Deny pa
 
 ## Native upload chooser (2026-12-18)
 
-- `FM-05` — `75be726` opens the desktop portal from **My Drive → New → Upload**. The chooser runs asynchronously. Confirmation of a regular local file issues one existing Files1 upload command. Cancellation or a changed destination discards the result. A localized path field remains available if selection fails.
+- `FM-05` — `e5a3fa4f8b7b` opens the desktop portal from **My Drive → New → Upload**. The chooser runs asynchronously. Confirmation of a regular local file issues one existing Files1 upload command. Cancellation or a changed destination discards the result. A localized path field remains available if selection fails.
 - Fedora 45, isolated Xwayland, real GTK FileChooser portal, optimized GUI and a temporary Files1 test double. Clicking Cancel produced no upload. Selecting a synthetic text file and confirming produced one call with the expected account, parent and local path. The final build displayed the localized success message and the returned file. No real Drive account was used.
 - The locked workspace run passed 153 tests. Eight t71–t74 FUSE mounts failed with `Operation not permitted` and the opt-in soak was skipped. After localizing the success message all 22 desktop and 16 core tests passed again. Formatting, all-target check, strict Clippy, audit (four allowed warnings), deny and optimized build passed.
 - Four-second startup samples showed zero extra X11 frames and 23 extra Wayland frames with input. Uninterrupted Wayland idle behavior remains unverified. The Fedora-only RPM in `dist/1.0.0-seletor-fedora-20261218/` passed SHA-256, RPM digest and all three executable build ID checks. No installation or publication.
@@ -245,22 +255,22 @@ The launcher SVG matches the approved preview byte for byte inside the Fedora 45
 
 ## Concurrent mirror and interactive downloads (2026-12-18)
 
-- `ff9315f` covers bounded consecutive mirror downloads, per-client root ID reuse, shorter idle polling, ordered range windows, partial-file locking, destination checks and validated digest reuse. `53a0ea1` routes Files1 single and batch downloads through the engine and keeps the desktop bridge responsive to progress and pause commands.
+- `020fc0319738` covers bounded consecutive mirror downloads, per-client root ID reuse, shorter idle polling, ordered range windows, partial-file locking, destination checks and validated digest reuse. `54bfa6ca25ac` routes Files1 single and batch downloads through the engine and keeps the desktop bridge responsive to progress and pause commands.
 - Fedora 45 x86_64 passed formatting, workspace check, strict Clippy, cargo deny and cargo audit with four unmaintained dependency warnings. The serial workspace run passed 156 tests, skipped the 24-hour soak and hit eight FUSE mount permission failures. The 2 GiB round trip passed with a 5 MiB download RSS delta. Interrupted segments, digest mismatch, concurrent destination edits, CLI pause and resume, automatic sync and Files1 transfer history passed.
 - In the six-file fixture with 100 ms response delay, one and three slots took 979 and 498 ms respectively. The next cycle performed zero media requests. An independent loopback test served the same 32 MiB payload with 6.25 ms delay per 64 KiB per request. Three-run median elapsed times were 3.411 s for one stream, 1.954 s for two and 1.757 s for rclone HTTP with two streams and 8 MiB chunks. All outputs matched SHA-256. This setup favors concurrency. Live Google Drive throughput remains unmeasured.
 - Native four-transfer audit recorded 114.2 FPS on Wayland and 120.2 on X11, with two extra frames on each during the 1.5 s post-completion sample. The unsigned local Fedora RPM passed header and payload digest checks, external SHA-256 and all three binary build ID comparisons. No installation or publication.
 
 ## Adaptive transfers and automatic mirror checks (2026-12-18)
 
-- `2479278` adapts ordered range reads to spare permits, resource pressure, network pacing and write latency. It protects rapid pause and resume from a stale worker. `6244712` reads the Changes cache in one ordered query and limits local checksum workers to two. Existing account limits are preserved.
+- `3e7880869d2d` adapts ordered range reads to spare permits, resource pressure, network pacing and write latency. It protects rapid pause and resume from a stale worker. `3d6e7e4165dd` reads the Changes cache in one ordered query and limits local checksum workers to two. Existing account limits are preserved.
 - Formatting, locked workspace check, strict Clippy, Cargo Deny and Cargo Audit passed with four unmaintained dependency warnings. The serial workspace run passed 159 tests and ignored the opt-in 24-hour soak. Eight FUSE tests failed at mount time with permission errors, also on isolated rerun. The pause/resume/cancel test passed five consecutive runs. The 2 GiB download RSS delta was 3 MiB.
 - The six-file mirror test took 942.8 ms with one slot and 490.1 ms with three. The next cycle requested no media. See the [controlled rclone comparison](BENCHMARK_REPORT.md#adaptive-download-comparison-on-fedora-45-2026-12-18) for all 30 checksum-verified downloads. Live Google Drive performance remains unmeasured.
 - The unsigned local Fedora 45 x86_64 RPM passed SHA-256, RPM digest and all three binary build ID checks. No installation, remote push or release publication. The active and ready Trello lists had no cards for this work.
 
 ## Mirror convergence and transfer telemetry (2026-12-18)
 
-- `eb59ff2` fixes two observed failures. Both regression tests reproduced an extra download on the previous build. The MD5-only case now converges without a new media request over three passes, checks a new revision and preserves the existing file on digest mismatch. A recovered queued, paused or active destination defers the mirror without creating a second job. The D-Bus test verifies duplicate enqueue preserves an explicit pause.
-- `2415cad` adds bounded rate samples and per-account throughput feedback. `9eabf46` limits steady progress updates to active rows with indexed counts. The desktop test covers history retention and recovery from missed transitions. The six-file synthetic mirror took 905 ms with one slot and 419 ms with three. This is a concurrency comparison within the new build.
+- `38822ab7e6e8` fixes two observed failures. Both regression tests reproduced an extra download on the previous build. The MD5-only case now converges without a new media request over three passes, checks a new revision and preserves the existing file on digest mismatch. A recovered queued, paused or active destination defers the mirror without creating a second job. The D-Bus test verifies duplicate enqueue preserves an explicit pause.
+- `e3005dc4c70c` adds bounded rate samples and per-account throughput feedback. `b754a78c4aa3` limits steady progress updates to active rows with indexed counts. The desktop test covers history retention and recovery from missed transitions. The six-file synthetic mirror took 905 ms with one slot and 419 ms with three. This is a concurrency comparison within the new build.
 - Formatting, locked all-target check, strict Clippy, Cargo Audit (four allowed unmaintained warnings) and Cargo Deny passed. The serial workspace rerun passed 164 tests with one ignored soak and eight FUSE mount permission failures. An exact-range assertion failed under concurrent build load and passed on the quiet rerun. The 2 GiB round trip passed with a measured download RSS delta of 0 MiB.
 - The four-transfer GUI fixture reached 113.6 FPS on X11 and 86 FPS in the normal Wayland session with zero extra post-completion repaints in both runs. With DISPLAY unset, one Wayland sample reached 12 FPS and a longer repeat timed out. Separate four-second idle samples reported two extra frames on X11 and one on Wayland. No live Drive or installed-service retest of this build was performed.
 - Fedora 45 x86_64 revision 3 passed external SHA-256, RPM digest and build ID checks for daemon, CLI and GUI. No installation, push or publication.

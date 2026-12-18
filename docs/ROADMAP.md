@@ -1,5 +1,7 @@
 # Implementation Roadmap — Stages 00 to 10
 
+[Português (Brasil)](pt-BR/ROADMAP.md)
+
 **Project:** Native Linux Google Drive Client in Rust  
 **Date:** 2026-12-08  
 **Methodology:** Incremental, stage-gated delivery. Each stage requires all 10 governance items (Objectives, Requirements, Architecture, Dependencies, Risks, Acceptance Criteria, Tests, Validation Evidence, Open Items, Documentation) before advancing.

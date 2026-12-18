@@ -1,5 +1,7 @@
 # Google Drive API v3 Client Architecture (`crates/drive-api`)
 
+[Português (Brasil)](../pt-BR/architecture/DRIVE_API_CLIENT.md)
+
 **Stage:** 03 — Cloud File Manager & Drive API v3 Client  
 **Crate:** `clonedrive-drive-api`  
 **Mock Harness:** `tests/fake_drive` (`clonedrive-fake-drive`)

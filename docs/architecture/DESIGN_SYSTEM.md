@@ -1,5 +1,7 @@
 # Design System & Native Linux GUI Architecture (`clonedrive-gui`)
 
+[Português (Brasil)](../pt-BR/architecture/DESIGN_SYSTEM.md)
+
 **Stage:** 01 — Project Foundation & Design System (`T1.4`)  
 **Date:** 2026-12-09  
 **Framework:** `egui` `0.38` + `eframe` `0.38` (`glow` OpenGL/EGL renderer, native Wayland & X11)  

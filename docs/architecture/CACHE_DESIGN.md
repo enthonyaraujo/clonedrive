@@ -1,5 +1,7 @@
 # Bounded Local Cache & Crash-Recovery Design (`crates/storage`)
 
+[Português (Brasil)](../pt-BR/architecture/CACHE_DESIGN.md)
+
 **Status:** Stage 06 (`T6.1` implemented; `T6.2` LRU/sparse & `T6.3` offline pinning follow in Stage 06)  
 **Scope:** Formal SQLite WAL <-> physical cache consistency (`T-T04`, `T-T05`, `T-D04`, `SYNC-11`, `VFS-03`, `VFS-05`, `VFS-06`, `PERF-09`, `PERF-10`).
 

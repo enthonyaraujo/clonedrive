@@ -1,5 +1,7 @@
 # Multi-DE Compatibility Audit & File-Manager Emblem Feasibility Study (`T8.4`)
 
+[Português (Brasil)](../pt-BR/audits/DE_COMPATIBILITY.md)
+
 **Date:** 2026-12-14  
 **Stage:** 08 — Native Linux Desktop Integration & CLI Polish  
 **Requirements Covered:** `LNX-01`, `LNX-06`, `LNX-07`  

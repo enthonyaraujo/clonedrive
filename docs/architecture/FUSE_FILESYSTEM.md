@@ -1,5 +1,7 @@
 # FUSE3 Virtual Filesystem Architecture (`crates/filesystem`)
 
+[Português (Brasil)](../pt-BR/architecture/FUSE_FILESYSTEM.md)
+
 **Status:** Stage 07 — Progressive Rollout (Phase 07a RO `T7.1`–`T7.2` -> Recovery `T7.4` -> Phase 07b RW `T7.3`)  
 **Scope:** `VFS-01`, `VFS-02`, `VFS-03`, `VFS-04`, `VFS-07`, `VFS-08`, `VFS-09`, `LNX-06`, `T-D05`, `T-E03`, `PERF-07`, `B-07`, `TS-02`, `TS-03`, `TS-08`, `TS-14`, `TS-15`.
 

@@ -1,5 +1,7 @@
 # Bidirectional Sync Engine Architecture (`clonedrive-sync-engine`)
 
+[Português (Brasil)](../pt-BR/architecture/SYNC_ENGINE.md)
+
 **Stage:** 05 — Bidirectional Sync Engine (`T5.1`–`T5.4`)  
 **Date:** 2026-12-10  
 **Crates:** `clonedrive-sync-engine`, `clonedrive-storage`, `clonedrive-drive-api`, `clonedrive-transfer-engine`  

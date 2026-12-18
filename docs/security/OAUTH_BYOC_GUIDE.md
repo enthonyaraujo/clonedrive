@@ -1,5 +1,7 @@
 # Google OAuth 2.0 Setup Guide — BYOC & Personal Mode
 
+[Português (Brasil)](../pt-BR/security/OAUTH_BYOC_GUIDE.md)
+
 **Applies to:** `clonedrived`, `clonedrive-gui`, `clonedrive-cli`
 
 ---

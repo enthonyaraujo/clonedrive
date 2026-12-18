@@ -1,5 +1,7 @@
 # CloneDrive CLI Reference (`clonedrive-cli`)
 
+[Português (Brasil)](pt-BR/CLI_REFERENCE.md)
+
 `clonedrive-cli` controls the headless `clonedrived` daemon over Linux session D-Bus (`org.clonedrive.*`) and provides offline configuration, Workspace stub opening, shell completions, and diagnostics (`LNX-08`).
 
 ## Global Flags

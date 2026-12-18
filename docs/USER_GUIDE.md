@@ -1,5 +1,7 @@
 # CloneDrive User Guide (Linux)
 
+[Português (Brasil)](pt-BR/USER_GUIDE.md)
+
 **CloneDrive** is a native, unprivileged Linux client for Google Drive built in Rust (`clonedrived`, `clonedrive-gui`, `clonedrive-cli`). It communicates directly with official Google OAuth 2.0 and Google Drive API v3 endpoints over HTTPS/TLS with no intermediary servers, no Electron/WebView runtime, and zero root privileges required at runtime.
 
 ---

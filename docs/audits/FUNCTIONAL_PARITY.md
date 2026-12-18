@@ -1,5 +1,7 @@
 # Functional Parity Matrix — Google Drive for Desktop vs. Native Linux Client
 
+[Português (Brasil)](../pt-BR/audits/FUNCTIONAL_PARITY.md)
+
 **Stage:** 00 — Research & Planning (Refined Revision)  
 **Date:** 2026-12-08  
 **Reference Baseline:** Google Drive for Desktop (Windows/macOS) & Public Google Drive API v3  

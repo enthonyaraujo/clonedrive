@@ -1,5 +1,7 @@
 # Software Architecture — Native Linux Google Drive Client
 
+[Português (Brasil)](../pt-BR/architecture/ARCHITECTURE.md)
+
 **Stage:** 00 — Research & Planning  
 **Date:** 2026-12-08  
 **Platform:** Linux only (Fedora primary validation target; Wayland & X11)  

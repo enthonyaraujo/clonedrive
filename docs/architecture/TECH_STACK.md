@@ -1,5 +1,7 @@
 # Technology Stack Validation & Dependency Governance
 
+[Português (Brasil)](../pt-BR/architecture/TECH_STACK.md)
+
 **Stage:** 00 — Research & Planning  
 **Date:** 2026-12-08  
 **Target MSRV:** Rust `1.95+` (Host verified: `rustc 1.99.1`, `cargo 1.99.1`; exact MSRV pinned in Stage 01 `Cargo.toml`)  

@@ -1,5 +1,7 @@
 # Privacy Policy
 
+[Português (Brasil)](docs/pt-BR/PRIVACY.md)
+
 **Effective Date:** 2026-12-15  
 **Application:** CloneDrive (Native Linux Google Drive Client)  
 **License:** Dual-licensed under MIT OR Apache-2.0  

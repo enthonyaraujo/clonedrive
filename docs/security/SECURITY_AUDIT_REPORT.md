@@ -1,5 +1,7 @@
 # Formal Security Audit Report (`T9.1` / `REL-03`)
 
+[Português (Brasil)](../pt-BR/security/SECURITY_AUDIT_REPORT.md)
+
 **Project:** CloneDrive (Native Linux Google Drive Client in Rust)  
 **Stage:** 09 — Security Hardening, Soak Testing & Performance Optimization  
 **Task:** `ETAPA 09 - T9.1`  

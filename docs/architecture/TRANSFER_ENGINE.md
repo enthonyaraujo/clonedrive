@@ -1,5 +1,7 @@
 # Transfer Engine Architecture (`clonedrive-transfer-engine`)
 
+[Português (Brasil)](../pt-BR/architecture/TRANSFER_ENGINE.md)
+
 **Stage:** 04 — Persistent Transfer Engine (`T4.1`–`T4.3`)  
 **Date:** 2026-12-10  
 **Crates:** `clonedrive-transfer-engine`, `clonedrive-drive-api`, `clonedrive-storage`  

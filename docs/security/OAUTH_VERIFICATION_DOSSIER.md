@@ -1,5 +1,7 @@
 # Google OAuth Verification & Security Assessment Governance Dossier (`AUTH-08` / `REL-05`)
 
+[Português (Brasil)](../pt-BR/security/OAUTH_VERIFICATION_DOSSIER.md)
+
 **Project:** CloneDrive (Native Linux Google Drive Client in Rust)  
 **Stage:** 10 — Packaging, OAuth Compliance & v1.0.0 Release (`T10.2`)  
 **Date:** 2026-12-15  

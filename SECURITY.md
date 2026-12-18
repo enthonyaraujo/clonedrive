@@ -1,5 +1,7 @@
 # Security Policy
 
+[Português (Brasil)](docs/pt-BR/SECURITY.md)
+
 ## 1. Supported Versions
 
 | Version | Security Updates |

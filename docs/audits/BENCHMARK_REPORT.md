@@ -1,5 +1,7 @@
 # Performance Profiling, Optimization & Benchmark Audit Report (`T9.3` / `REL-04`)
 
+[Português (Brasil)](../pt-BR/audits/BENCHMARK_REPORT.md)
+
 **Project:** CloneDrive (Native Linux Google Drive Client in Rust)  
 **Stage:** 09 — Security Hardening, Soak Testing & Performance Optimization  
 **Task:** `ETAPA 09 - T9.3`  
@@ -102,7 +104,7 @@ No Windows 11 VM with Google Drive for Desktop was provisioned on this Fedora 45
 
 ## Adaptive download comparison on Fedora 45 (2026-12-18)
 
-The release-mode probe runs one 64 MiB download through the transfer engine with a fresh temporary SQLite database. The previous build uses the same driver at `9c50296` with a three-slot ceiling. The current build includes `2479278` and `6244712`. The independent rclone v1.75.2 HTTP backend uses an empty configuration, a 1 MiB multithread cutoff and 4 MiB chunks. The clients share a loopback HTTP/1.1 source. No Google account or user files are involved.
+The release-mode probe runs one 64 MiB download through the transfer engine with a fresh temporary SQLite database. The previous build uses the same driver at `d1c11ce8e385` with a three-slot ceiling. The current build includes `3e7880869d2d` and `3d6e7e4165dd`. The independent rclone v1.75.2 HTTP backend uses an empty configuration, a 1 MiB multithread cutoff and 4 MiB chunks. The clients share a loopback HTTP/1.1 source. No Google account or user files are involved.
 
 Each row shows three-run medians, rotating case order. Each run starts a new client. Wall time includes startup and file completion. GNU time measures client user plus system CPU and peak RSS. The harness independently checked SHA-256 after timing for all 30 outputs. CloneDrive also verified SHA-256 and MD5 during the download and maintained its staging journal. The HTTP source supplied no digest to rclone.
 

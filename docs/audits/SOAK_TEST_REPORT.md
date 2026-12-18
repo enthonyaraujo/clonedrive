@@ -1,5 +1,7 @@
 # Resilience, 16-Scenario Verification & Fault-Injection Soak Report (`T9.2` / `REL-01`)
 
+[Português (Brasil)](../pt-BR/audits/SOAK_TEST_REPORT.md)
+
 **Project:** CloneDrive (Native Linux Google Drive Client in Rust)  
 **Stage:** 09 — Security Hardening, Soak Testing & Performance Optimization  
 **Task:** `ETAPA 09 - T9.2`  

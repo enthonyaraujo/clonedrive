@@ -1,5 +1,7 @@
 # Google Drive API v3 Feasibility & Constraint Analysis
 
+[Português (Brasil)](../pt-BR/research/GOOGLE_API_FEASIBILITY.md)
+
 **Stage:** 00 — Research & Planning (Refined Revision)  
 **Date:** 2026-12-08  
 **API Target:** Google Drive API v3 (`https://www.googleapis.com/drive/v3`, `https://www.googleapis.com/upload/drive/v3`)  

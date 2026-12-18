@@ -1,5 +1,7 @@
 # Security Architecture & STRIDE Threat Model
 
+[Português (Brasil)](../pt-BR/security/THREAT_MODEL.md)
+
 **Stage:** 00 — Research & Planning  
 **Date:** 2026-12-08  
 **Scope:** Full desktop client (`clonedrived`, `clonedrive-gui`, `clonedrive-cli`, FUSE3 mount, SQLite state, OAuth 2.0 flow, D-Bus IPC)  

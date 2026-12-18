@@ -1,10 +1,20 @@
 # CloneDrive v1.0.0 Release Readiness & Go/No-Go Audit (`T10.3`)
 
+[Português (Brasil)](../pt-BR/audits/RELEASE_READINESS_v1.0.0.md)
+
+## Linux x86-64 release validation — 2026-12-18
+
+This assessment supersedes the Fedora-only scope below. Disposable containers verified RPM on Fedora 45, DEB on Debian 12 and Ubuntu 24.04, and the pacman package on Arch Linux. Checks covered dependency-resolving installation, dynamic libraries for all three binaries, CLI version and completions, integration files, removal and preservation of sentinel user files. Container checks did not exercise a full graphical session.
+
+[Fedora CI](https://github.com/enthonyaraujo/clonedrive/actions/runs/50364205469) passed with SHA-256 checkout. The local suite had 177 passes, zero failures and one ignored test. Audits passed with maintenance warnings for `ttf-parser`, `zbus_names`, `zvariant` and `zvariant_derive`. Packages have SHA-256 checksums and are unsigned. The 24-hour soak was stopped early and full live Google account verification remains pending.
+
+### Earlier assessments
+
 ## Fedora 45 candidate 1.0.0-4 — 2026-12-18
 
 **Publication authorized with incomplete validation.** The automated suite passed. The maintainer stopped the 24-hour run before completion. Live Google verification remains pending. The historical assessment below predates this build.
 
-The candidate was built on x86_64 from local changes through `aa3ef5a`. The unsigned RPM is `dist/1.0.0-4-fedora-20261218/clonedrive-1.0.0-4.fc45.x86_64.rpm`. Its SHA-256 is `678a28c06c9a0604d1d4296d13b1aeff08855d8d72d4edd9edf5864d83b8f1fb`. The installed workstation package was unchanged.
+The candidate was built on x86_64 from local changes through `2861d69de35b`. The unsigned RPM is `dist/1.0.0-4-fedora-20261218/clonedrive-1.0.0-4.fc45.x86_64.rpm`. Its SHA-256 is `678a28c06c9a0604d1d4296d13b1aeff08855d8d72d4edd9edf5864d83b8f1fb`. The installed workstation package was unchanged.
 
 | Gate | Evidence for this candidate | Remaining work |
 |---|---|---|

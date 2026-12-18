@@ -1,5 +1,7 @@
 # Performance Baseline, Targets & Benchmarking Protocol
 
+[Português (Brasil)](../pt-BR/audits/PERFORMANCE_BASELINE.md)
+
 **Stage:** 00 — Research & Planning  
 **Date:** 2026-12-08  
 **Status:** Pre-Implementation Protocol (No Application Benchmarks Executed Yet)
