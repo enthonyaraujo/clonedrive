@@ -3,7 +3,17 @@
 **Stage:** 10 — Packaging, OAuth Compliance & v1.0.0 Release Preparation (Complete — `T10.1`–`T10.3` Verified; Awaiting Maintainer Tag/Push Authorization)  
 **Date:** 2026-12-15  
 **Trello Board:** `https://trello.com/b/sF4gup9J/google-drive-linux`  
-**Status:** Stages 00–10 Complete (`T10.1`–`T10.3` Verified & Committed Locally on `main`; Ready for Maintainer `v1.0.0` Authorization)
+**Status:** Stable release on hold. The Fedora candidate assessment below supersedes the historical release status.
+
+### 2026-12-18 — Fedora 45 revision 4
+
+| Requirements | Implementation | Verification |
+|---|---|---|
+| LNX-05 | `9a7d618` resolves the current local root, then an active FUSE mount, with a GUI fallback. | Folder selection unit test and private D-Bus menu click with an instrumented desktop opener passed. |
+| XFER-02 through XFER-04, PERF-10 | `61be4dc` distinguishes service stops from cancellations, checks local versions and reconciler ownership, and probes the persisted session. | Restart with concurrent upload/download and stale offset, schema 5 migration, explicit pause and changed content tests passed. |
+| SYNC-09, VFS-08 | `e02aa61` separates normal FUSE unlink from the deletion guard case. | Four write-back and protection tests passed, including live mounts. |
+| REL-01 through REL-06 | `aa3ef5a` marks active user daemons for restart on Fedora RPM upgrades. | 177 passed, zero failed, one separately running soak. See the [candidate report](RELEASE_READINESS_v1.0.0.md) for the outstanding gates and test boundaries. |
+
 
 > **Scope Note:** Tracks all **66 verified functional parity capabilities** from `docs/audits/FUNCTIONAL_PARITY.md` (correcting the initial 56-item summary count error), all **24 STRIDE security threats** (`T-S01`..`T-E03`), all **10 performance targets** (`PERF-01`..`PERF-10`), all **16 mandatory test scenarios** (`TS-01`..`TS-16`), and all **6 v1.0.0 release criteria** (`REL-01`..`REL-06`) mapped 1:1 to Trello task IDs (`T0.1`..`T10.3`).
 

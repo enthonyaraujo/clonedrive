@@ -2,18 +2,18 @@
 
 CloneDrive is dual-licensed under **MIT OR Apache-2.0** (`LICENSE-MIT`, `LICENSE-APACHE`).
 
-This file lists all **573 third-party Rust crates** locked in `Cargo.lock` (audited by `cargo-deny` against `deny.toml` with zero disallowed licenses).
+This file lists all **588 third-party Rust crates** locked in `Cargo.lock` (audited by `cargo-deny` against `deny.toml` with zero disallowed licenses).
 
 ## License Summary
 
 | SPDX License Expression | Crate Count |
 |---|---|
-| `MIT OR Apache-2.0` | 266 |
-| `MIT` | 124 |
+| `MIT OR Apache-2.0` | 267 |
+| `MIT` | 132 |
 | `Apache-2.0 OR MIT` | 46 |
 | `MIT/Apache-2.0` | 28 |
+| `Apache-2.0` | 18 |
 | `Unicode-3.0` | 18 |
-| `Apache-2.0` | 15 |
 | `Zlib OR Apache-2.0 OR MIT` | 10 |
 | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | 7 |
 | `MIT OR Apache-2.0 OR Zlib` | 7 |
@@ -21,6 +21,7 @@ This file lists all **573 third-party Rust crates** locked in `Cargo.lock` (audi
 | `Unlicense OR MIT` | 5 |
 | `Zlib` | 4 |
 | `Apache-2.0 OR ISC OR MIT` | 3 |
+| `BSD-3-Clause` | 3 |
 | `BSL-1.0` | 3 |
 | `(MIT OR Apache-2.0) AND Unicode-3.0` | 2 |
 | `BSD-2-Clause OR Apache-2.0 OR MIT` | 2 |
@@ -38,7 +39,7 @@ This file lists all **573 third-party Rust crates** locked in `Cargo.lock` (audi
 | `Apache-2.0 OR BSL-1.0` | 1 |
 | `Apache-2.0 OR GPL-2.0-only` | 1 |
 | `Apache-2.0/MIT` | 1 |
-| `BSD-3-Clause` | 1 |
+| `BSD-2-Clause` | 1 |
 | `CC0-1.0` | 1 |
 | `CC0-1.0 OR MIT-0 OR Apache-2.0` | 1 |
 | `CDLA-Permissive-2.0` | 1 |
@@ -52,6 +53,8 @@ This file lists all **573 third-party Rust crates** locked in `Cargo.lock` (audi
 
 | Crate | Version | License | Upstream Repository |
 |---|---|---|---|
+| `ab_glyph` | `0.2.33` | `Apache-2.0` | <https://github.com/alexheretic/ab-glyph> |
+| `ab_glyph_rasterizer` | `0.1.10` | `Apache-2.0` | <https://github.com/alexheretic/ab-glyph> |
 | `accesskit` | `0.25.2` | `MIT OR Apache-2.0` | <https://github.com/AccessKit/accesskit> |
 | `adler2` | `2.0.1` | `0BSD OR MIT OR Apache-2.0` | <https://github.com/oyvindln/adler2> |
 | `aes` | `0.9.4` | `MIT OR Apache-2.0` | <https://github.com/RustCrypto/block-ciphers> |
@@ -68,6 +71,7 @@ This file lists all **573 third-party Rust crates** locked in `Cargo.lock` (audi
 | `anyhow` | `1.0.105` | `MIT OR Apache-2.0` | <https://github.com/dtolnay/anyhow> |
 | `arboard` | `3.7.0` | `MIT OR Apache-2.0` | <https://github.com/1Password/arboard> |
 | `arc-swap` | `1.9.5` | `MIT OR Apache-2.0` | <https://github.com/vorner/arc-swap> |
+| `arrayref` | `0.3.9` | `BSD-2-Clause` | <https://github.com/droundy/arrayref> |
 | `arrayvec` | `0.7.9` | `MIT OR Apache-2.0` | <https://github.com/bluss/arrayvec> |
 | `as-raw-xcb-connection` | `1.0.1` | `MIT OR Apache-2.0` | <https://github.com/psychon/as-raw-xcb-connection> |
 | `ashpd` | `0.14.3` | `MIT` | <https://github.com/bilelmoussaoui/ashpd> |
@@ -101,7 +105,9 @@ This file lists all **573 third-party Rust crates** locked in `Cargo.lock` (audi
 | `byteorder-lite` | `0.1.0` | `Unlicense OR MIT` | <https://github.com/image-rs/byteorder-lite> |
 | `bytes` | `1.12.2` | `MIT` | <https://github.com/tokio-rs/bytes> |
 | `calloop` | `0.13.0` | `MIT` | <https://github.com/Smithay/calloop> |
+| `calloop` | `0.14.5` | `MIT` | <https://github.com/Smithay/calloop> |
 | `calloop-wayland-source` | `0.3.0` | `MIT` | <https://github.com/smithay/calloop-wayland-source> |
+| `calloop-wayland-source` | `0.4.1` | `MIT` | <https://github.com/smithay/calloop-wayland-source> |
 | `cast` | `0.3.0` | `MIT OR Apache-2.0` | <https://github.com/japaric/cast.rs> |
 | `cbc` | `0.2.1` | `MIT OR Apache-2.0` | <https://github.com/RustCrypto/block-modes> |
 | `cc` | `1.13.0` | `MIT OR Apache-2.0` | <https://github.com/rust-lang/cc-rs> |
@@ -361,6 +367,7 @@ This file lists all **573 third-party Rust crates** locked in `Cargo.lock` (audi
 | `orbclient` | `0.3.55` | `MIT` | <https://gitlab.redox-os.org/redox-os/orbclient> |
 | `ordered-stream` | `0.2.0` | `MIT OR Apache-2.0` | <https://github.com/danieldg/ordered-stream> |
 | `os_pipe` | `1.2.4` | `MIT` | <https://github.com/oconnor663/os_pipe.rs> |
+| `owned_ttf_parser` | `0.25.3` | `Apache-2.0` | <https://github.com/alexheretic/owned-ttf-parser> |
 | `page_size` | `0.6.0` | `MIT/Apache-2.0` | <https://github.com/Elzair/page_size_rs> |
 | `parking` | `2.2.1` | `Apache-2.0 OR MIT` | <https://github.com/smol-rs/parking> |
 | `parking_lot` | `0.12.5` | `MIT OR Apache-2.0` | <https://github.com/Amanieu/parking_lot> |
@@ -437,6 +444,7 @@ This file lists all **573 third-party Rust crates** locked in `Cargo.lock` (audi
 | `schannel` | `0.1.31` | `MIT` | <https://github.com/steffengy/schannel-rs> |
 | `scoped-tls` | `1.0.1` | `MIT/Apache-2.0` | <https://github.com/alexcrichton/scoped-tls> |
 | `scopeguard` | `1.2.0` | `MIT OR Apache-2.0` | <https://github.com/bluss/scopeguard> |
+| `sctk-adwaita` | `0.10.1` | `MIT` | <https://github.com/PolyMeilex/sctk-adwaita> |
 | `secrecy` | `0.10.3` | `Apache-2.0 OR MIT` | <https://github.com/iqlusioninc/crates/tree/main/secrecy> |
 | `security-framework` | `3.7.0` | `MIT OR Apache-2.0` | <https://github.com/kornelski/rust-security-framework> |
 | `security-framework-sys` | `2.17.0` | `MIT OR Apache-2.0` | <https://github.com/kornelski/rust-security-framework> |
@@ -463,11 +471,14 @@ This file lists all **573 third-party Rust crates** locked in `Cargo.lock` (audi
 | `slotmap` | `1.1.1` | `Zlib` | <https://github.com/orlp/slotmap> |
 | `smallvec` | `1.16.6` | `MIT OR Apache-2.0` | <https://github.com/smallvec/smallvec> |
 | `smithay-client-toolkit` | `0.19.2` | `MIT` | <https://github.com/smithay/client-toolkit> |
+| `smithay-client-toolkit` | `0.20.0` | `MIT` | <https://github.com/smithay/client-toolkit> |
+| `smithay-clipboard` | `0.7.3` | `MIT` | <https://github.com/smithay/smithay-clipboard> |
 | `smol_str` | `0.2.2` | `MIT OR Apache-2.0` | <https://github.com/rust-analyzer/smol_str> |
 | `socket2` | `0.6.5` | `MIT OR Apache-2.0` | <https://github.com/rust-lang/socket2> |
 | `sqlite-wasm-rs` | `0.6.3` | `MIT` | <https://github.com/Spxg/sqlite-wasm-rs> |
 | `stable_deref_trait` | `1.2.1` | `MIT OR Apache-2.0` | <https://github.com/storyyeller/stable_deref_trait> |
 | `static_assertions` | `1.1.0` | `MIT OR Apache-2.0` | <https://github.com/nvzqz/static-assertions-rs> |
+| `strict-num` | `0.1.1` | `MIT` | <https://github.com/RazrFalcon/strict-num> |
 | `strsim` | `0.11.1` | `MIT` | <https://github.com/rapidfuzz/strsim-rs> |
 | `subtle` | `2.6.1` | `BSD-3-Clause` | <https://github.com/dalek-cryptography/subtle> |
 | `syn` | `2.0.119` | `MIT OR Apache-2.0` | <https://github.com/dtolnay/syn> |
@@ -481,6 +492,8 @@ This file lists all **573 third-party Rust crates** locked in `Cargo.lock` (audi
 | `thiserror-impl` | `2.0.21` | `MIT OR Apache-2.0` | <https://github.com/dtolnay/thiserror> |
 | `thread_local` | `1.1.10` | `MIT OR Apache-2.0` | <https://github.com/Amanieu/thread_local-rs> |
 | `tiff` | `0.11.3` | `MIT` | <https://github.com/image-rs/image-tiff> |
+| `tiny-skia` | `0.11.4` | `BSD-3-Clause` | <https://github.com/RazrFalcon/tiny-skia> |
+| `tiny-skia-path` | `0.11.4` | `BSD-3-Clause` | <https://github.com/RazrFalcon/tiny-skia/tree/master/path> |
 | `tinystr` | `0.8.5` | `Unicode-3.0` | <https://github.com/unicode-org/icu4x> |
 | `tinytemplate` | `1.2.1` | `Apache-2.0 OR MIT` | <https://github.com/bheisler/TinyTemplate> |
 | `tinyvec` | `1.13.3` | `Zlib OR Apache-2.0 OR MIT` | <https://github.com/Lokathor/tinyvec> |
@@ -505,6 +518,7 @@ This file lists all **573 third-party Rust crates** locked in `Cargo.lock` (audi
 | `tracing-subscriber` | `0.3.23` | `MIT` | <https://github.com/tokio-rs/tracing> |
 | `tree_magic_mini` | `3.2.2` | `MIT` | <https://github.com/mbrubeck/tree_magic/> |
 | `try-lock` | `0.2.5` | `MIT` | <https://github.com/seanmonstar/try-lock> |
+| `ttf-parser` | `0.25.1` | `MIT OR Apache-2.0` | <https://github.com/harfbuzz/ttf-parser> |
 | `type-map` | `0.5.1` | `MIT/Apache-2.0` | <https://github.com/kardeiz/type-map> |
 | `typenum` | `1.20.1` | `MIT OR Apache-2.0` | <https://github.com/paholg/typenum> |
 | `uds_windows` | `1.2.1` | `MIT` | <https://github.com/haraldh/rust_uds_windows> |
@@ -540,6 +554,8 @@ This file lists all **573 third-party Rust crates** locked in `Cargo.lock` (audi
 | `wayland-csd-frame` | `0.3.0` | `MIT` | <https://github.com/rust-windowing/wayland-csd-frame> |
 | `wayland-cursor` | `0.31.14` | `MIT` | <https://github.com/smithay/wayland-rs> |
 | `wayland-protocols` | `0.32.13` | `MIT` | <https://github.com/smithay/wayland-rs> |
+| `wayland-protocols-experimental` | `20250721.0.1` | `MIT` | <https://github.com/smithay/wayland-rs> |
+| `wayland-protocols-misc` | `0.3.12` | `MIT` | <https://github.com/smithay/wayland-rs> |
 | `wayland-protocols-plasma` | `0.3.12` | `MIT` | <https://github.com/smithay/wayland-rs> |
 | `wayland-protocols-wlr` | `0.3.12` | `MIT` | <https://github.com/smithay/wayland-rs> |
 | `wayland-scanner` | `0.31.11` | `MIT` | <https://github.com/smithay/wayland-rs> |

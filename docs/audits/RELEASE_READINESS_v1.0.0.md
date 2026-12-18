@@ -1,12 +1,44 @@
 # CloneDrive v1.0.0 Release Readiness & Go/No-Go Audit (`T10.3`)
 
+## Fedora 45 candidate 1.0.0-4 — 2026-12-18
+
+**Hold the stable release.** The local candidate passed the automated suite. The 24-hour run and an end-to-end test against Google with a designated test account remain open. The historical assessment below predates this build.
+
+The candidate was built on x86_64 from local changes through `aa3ef5a`. The unsigned RPM is `dist/1.0.0-4-fedora-20261218/clonedrive-1.0.0-4.fc45.x86_64.rpm`. Its SHA-256 is `678a28c06c9a0604d1d4296d13b1aeff08855d8d72d4edd9edf5864d83b8f1fb`. Nothing was installed on the workstation or published.
+
+| Gate | Evidence for this candidate | Remaining work |
+|---|---|---|
+| REL-01 | 177 passed, 0 failed, one ignored long test. The TS-01 through TS-16 coverage audit, 10,000-case sync oracle, SQLite recovery and real FUSE mounts passed. The short soak ran 8 rounds, preserved 2 races, recovered 16 interrupted journal operations and passed 16 integrity checks. | Inspect the separate 24-hour result before approving. |
+| REL-02 | Regression tests cover headless sync, account isolation, transfers, conflict handling, guarded deletes, mounts and desktop controls. The actual tray menu received a D-Bus click and passed the configured folder with spaces to an instrumented xdg-open. | This is regression coverage. The complete parity matrix was not manually recertified against Google. |
+| REL-03 | All 10 STRIDE tests passed. Cargo Audit found no reported vulnerabilities and flagged four unmaintained dependencies (ttf-parser, zbus_names, zvariant, zvariant_derive). Cargo Deny passed advisories, licenses, bans and sources. All three packaged ELF binaries matched release build IDs and passed PIE, RELRO, BIND_NOW and NX checks. | Track the four maintenance warnings. |
+| REL-04 | The 2 GiB upload and download increased measured RSS by 12 MiB and 0 MiB respectively. Connected, input-free tests had zero idle repaints on Wayland (10 s) and isolated Xwayland (12 s). The 10,000-file synthetic view measured 95.4 and 49.8 FPS on the host respectively. Four-transfer runs had zero extra frames after completion. | Host X11 received input during idle measurements. Disconnected runs recorded 3 extra Wayland and 2 extra X11 frames over 5 s. These checks do not repeat the entire historical benchmark campaign. |
+| REL-05 | OAuth, token refresh, secret storage safeguards and restart tests passed with synthetic credentials. Generated a CycloneDX 1.5 SBOM with 588 components and refreshed the notices. | Verify sign-in, an interrupted transfer, reconciliation and logout against a disposable Google account. No user data was used for this check. |
+| REL-06 | Fedora-only build. SHA-256, RPM digests, all 43 host dependency requirements, desktop entries and the systemd unit passed. The isolated upgrade and runtime checks are described below. | The RPM is unsigned. Debian and Arch were outside the requested scope. Their older evidence does not certify this candidate for a multi-distribution launch. |
+
+### Upgrade and restart evidence
+
+- In a disposable offline Fedora 45 container, RPM install, 3-to-4 upgrade and removal preserved two sentinel files. A recording replacement for systemd-update-helper saw exactly one restart mark on upgrade and none on clean install or removal. This scriptlet test used `--nodeps` and local unsigned packages. Host dependency checks were run separately.
+- Fedora's systemd file triggers consume the mark after the transaction with try-restart semantics. A temporary user unit with an isolated profile and session bus ran the previous RPM daemon. After replacing the test executable and setting the marker, a targeted try-restart changed its PID from 712137 to 712172. The new process owned the test D-Bus name and matched the extracted revision 4 binary. No global enqueue operation or restart of the installed service was performed.
+- The transfer regression recovered zero of two jobs before the fix. After the fix both completed byte-for-byte using the saved download prefix and one resumable upload session, even with an intentionally stale local offset. A separate schema 5 upgrade test preserved the paused and cancelled states and the pending mirror session. Schema 6 cannot be opened by the old daemon. Jobs already marked cancelled by an older build are never revived automatically.
+- FUSE unlink tests initially hit the 20% deletion guard in tiny fixtures. Normal unlink now uses a larger fixture. A separate test checks the durable block for a tiny drive. Production thresholds were unchanged.
+
+### Reproduction and outstanding soak
+
+Formatting, locked all-target check and strict Clippy passed, along with `cargo audit`, `cargo deny --locked check` and the locked release build. The suite ran in a transient user unit with FUSE access using `cargo test --locked --workspace --no-fail-fast -- --test-threads=1 --nocapture`.
+
+The separate optimized `resilience_fault_injection_soak_24h` started at 15:25:18 UTC−03 on December 18 with three synthetic accounts, a 30% CPU quota and a 1 GiB memory limit. The temporary user unit is `clonedrive-rc4-soak-20261218.service`. Inspect `benchmarks/results/clonedrive-rc4-soak-20261218.log` for the final `SOAK_24H_RESULT` and a successful test exit. A shutdown or a terminated user session can interrupt this run. Restart an interrupted run with `scripts/run-soak-24h.sh`.
+
+---
+
+## Previous assessment
+
 **Date:** 2026-12-15  
 **Target Version:** `1.0.0` (`Cargo.toml` workspace bumped; **NO git tag, NO git push, NO GitHub Release published pending explicit maintainer authorization**)  
 **Host Verified:** Fedora Linux 45 (`7.3.8-300.fc45.x86_64`), `rustc 1.99.1`, rootless Podman (`fedora:45`, `ubuntu:24.04`, `archlinux:base`)
 
 ---
 
-## 1. Go/No-Go Gate Summary (`REL-01`..`REL-06`)
+## 1. Historical Go/No-Go Gate Summary (`REL-01`..`REL-06`)
 
 | Gate | Requirement | Evidence Artifacts | Verdict |
 |---|---|---|---|
@@ -33,11 +65,4 @@ All non-public-API or out-of-scope items are transparently surfaced in `CHANGELO
 
 ## 3. Maintainer Authorization Gate for `v1.0.0` Cut
 
-Per `AGENTS.md` §5 and `T10.3`, **no `git tag v1.0.0`, no `git push`, and no GitHub Release publication has been executed**. Once the maintainer approves Stages 09–10 on Trello (and optionally runs the overnight `./scripts/run-soak-24h.sh` & synthetic Google E2E), the exact release cut sequence is:
-
-```bash
-git push origin main
-git tag -s v1.0.0 -m "CloneDrive v1.0.0"   # or annotated git tag -a v1.0.0
-git push origin v1.0.0
-# Trigger `.github/workflows/release.yml` via GitHub Actions `workflow_dispatch`
-```
+The maintainer will provide the destination repository after validation. Confirm the outstanding gates and obtain explicit authorization for the destination, push, tag and release before publishing anything.
