@@ -157,6 +157,7 @@ pub enum TextKey {
     AccountsModePersonal,
     AccountsModeByoc,
     AccountsTestingCaveat,
+    Paste,
     AccountsClientIdLabel,
     AccountsClientSecretLabel,
     AccountsSignInButton,
@@ -369,6 +370,7 @@ pub const ALL_TEXT_KEYS: &[TextKey] = &[
     TextKey::AccountsModePersonal,
     TextKey::AccountsModeByoc,
     TextKey::AccountsTestingCaveat,
+    TextKey::Paste,
     TextKey::AccountsClientIdLabel,
     TextKey::AccountsClientSecretLabel,
     TextKey::AccountsSignInButton,
@@ -611,6 +613,7 @@ const fn translate_en(key: TextKey) -> &'static str {
         TextKey::AccountsTestingCaveat => {
             "For external apps in testing, Google may ask you to reconnect after seven days."
         }
+        TextKey::Paste => "Paste",
         TextKey::AccountsClientIdLabel => "Client ID",
         TextKey::AccountsClientSecretLabel => "Client secret",
         TextKey::AccountsSignInButton => "Continue in browser",
@@ -870,6 +873,7 @@ const fn translate_pt_br(key: TextKey) -> &'static str {
         TextKey::AccountsTestingCaveat => {
             "Em apps externos em teste, o Google pode pedir uma nova conexão após sete dias."
         }
+        TextKey::Paste => "Colar",
         TextKey::AccountsClientIdLabel => "ID do cliente (Client ID)",
         TextKey::AccountsClientSecretLabel => "Chave secreta (Client Secret)",
         TextKey::AccountsSignInButton => "Continuar no navegador",

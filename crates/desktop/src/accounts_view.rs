@@ -252,6 +252,35 @@ fn render_credential_guide(ui: &mut Ui, lang: Language, state: &mut AccountsView
     });
 }
 
+fn credential_field(
+    ui: &mut Ui,
+    lang: Language,
+    value: &mut String,
+    secret: bool,
+) -> egui::Response {
+    let hint = if secret {
+        "••••••••••••••••"
+    } else {
+        "123456-abc.apps.googleusercontent.com"
+    };
+    let field = ui.add(
+        TextEdit::singleline(value)
+            .password(secret)
+            .desired_width(f32::INFINITY)
+            .margin(egui::Margin::symmetric(12, 11))
+            .hint_text(hint),
+    );
+    field.context_menu(|ui| {
+        if ui.button(t(lang, TextKey::Paste)).clicked() {
+            ui.close();
+            field.request_focus();
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+        }
+    });
+    field
+}
+
 pub(crate) fn render_login_form(
     ui: &mut Ui,
     palette: Palette,
@@ -271,29 +300,15 @@ pub(crate) fn render_login_form(
     let mut enter = false;
     ui.add_enabled_ui(!snapshot.login_in_progress, |ui| {
         let id_label = ui.label(RichText::new(t(lang, TextKey::AccountsClientIdLabel)).strong());
-        let id = ui
-            .add(
-                TextEdit::singleline(&mut state.client_id)
-                    .desired_width(f32::INFINITY)
-                    .margin(egui::Margin::symmetric(12, 11))
-                    .hint_text("123456-abc.apps.googleusercontent.com"),
-            )
-            .labelled_by(id_label.id);
+        let id = credential_field(ui, lang, &mut state.client_id, false).labelled_by(id_label.id);
         if !state.client_id.is_empty() && !id.has_focus() && !valid_client_id(&state.client_id) {
             ui.colored_label(palette.error.fg, t(lang, TextKey::ClientIdInvalid));
         }
         ui.add_space(4.0);
         let secret_label =
             ui.label(RichText::new(t(lang, TextKey::AccountsClientSecretLabel)).strong());
-        let secret = ui
-            .add(
-                TextEdit::singleline(&mut *state.client_secret)
-                    .password(true)
-                    .desired_width(f32::INFINITY)
-                    .margin(egui::Margin::symmetric(12, 11))
-                    .hint_text("••••••••••••••••"),
-            )
-            .labelled_by(secret_label.id);
+        let secret =
+            credential_field(ui, lang, &mut state.client_secret, true).labelled_by(secret_label.id);
         enter = secret.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         if !state.client_secret.is_empty()
             && !secret.has_focus()
@@ -356,6 +371,35 @@ pub(crate) fn render_login_form(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paste_targets_only_the_focused_credential() {
+        let ctx = egui::Context::default();
+        let mut state = AccountsViewState::new();
+        let sample = "123-example.apps.googleusercontent.com";
+        for (focus_secret, paste) in [
+            (false, None),
+            (true, Some(sample)),
+            (true, Some("sample-value")),
+        ] {
+            let mut input = egui::RawInput::default();
+            if let Some(text) = paste {
+                input.events.push(egui::Event::Paste(text.to_owned()));
+            }
+            let mut output = ctx.run_ui(input, |ui| {
+                let id = credential_field(ui, Language::PtBr, &mut state.client_id, false);
+                let secret = credential_field(ui, Language::PtBr, &mut state.client_secret, true);
+                if focus_secret {
+                    secret.request_focus();
+                } else {
+                    id.request_focus();
+                }
+            });
+            output.textures_delta.clear();
+        }
+        assert_eq!(state.client_id, sample);
+        assert_eq!(state.client_secret.as_str(), "sample-value");
+    }
 
     #[test]
     fn desktop_login_rejects_missing_or_misplaced_credentials() {
