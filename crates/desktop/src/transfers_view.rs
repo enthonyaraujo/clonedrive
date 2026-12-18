@@ -449,6 +449,27 @@ fn transfer_caption(
     (dir_label, state_label, state_tone)
 }
 
+fn speed_and_eta(lang: Language, job: &TransferJobDto) -> String {
+    let speed = job.speed_bytes_per_sec;
+    let label = format!("{}/s", crate::components::format_bytes(lang, speed));
+    let remaining = job.total_bytes.saturating_sub(job.transferred_bytes);
+    if remaining > 0 && speed > 0 {
+        let secs = remaining.div_ceil(speed);
+        let duration = if secs >= 3600 {
+            format!("{} h {} min", secs / 3600, secs % 3600 / 60)
+        } else if secs >= 60 {
+            format!("{} min {} s", secs / 60, secs % 60)
+        } else {
+            format!("{secs} s")
+        };
+        return match lang {
+            Language::PtBr => format!("{label}   ·   ~{duration} restantes"),
+            Language::En => format!("{label}   ·   ~{duration} left"),
+        };
+    }
+    label
+}
+
 fn render_transfer_row(
     ui: &mut Ui,
     palette: Palette,
@@ -520,10 +541,7 @@ fn render_transfer_row(
             )
             .on_hover_text(format!("{}\n{}", job.name, job.local_path));
             let detail = if job.state == "active" && job.speed_bytes_per_sec > 0 {
-                format!(
-                    "{}/s",
-                    crate::components::format_bytes(lang, job.speed_bytes_per_sec)
-                )
+                speed_and_eta(lang, job)
             } else {
                 state_label.into()
             };

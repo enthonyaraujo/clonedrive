@@ -120,6 +120,26 @@ async fn files_dbus_service_serves_shared_drives_permissions_revisions_and_works
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].name, "Roadmap.pdf");
 
+    let dest = tmp.path().join("manual.pdf");
+    let outcome = files
+        .download_file(&acct_id, "team_file_1", dest.to_str().unwrap(), false)
+        .await
+        .expect("interactive download");
+    assert!(outcome.downloaded);
+    assert_eq!(std::fs::read(&dest).unwrap(), b"roadmap-pdf-bytes");
+    let transfers = clonedrive_ipc::connect_transfers_proxy_at(&conn, &bus_name)
+        .await
+        .unwrap();
+    let completed = transfers
+        .list_transfers(&acct_id, "completed")
+        .await
+        .unwrap();
+    assert!(
+        completed
+            .iter()
+            .any(|j| j.file_id == "team_file_1" && j.transferred_bytes == outcome.bytes_written)
+    );
+
     let perm = files
         .create_permission(
             &acct_id,

@@ -455,6 +455,21 @@ async fn run_dbus_loop(
                 let Some(cmd) = cmd else {
                     break;
                 };
+                // Files1 returns only after commit. Keep receiving progress and pause
+                // commands while the daemon owns the transfer.
+                if matches!(&cmd, DaemonCommand::DownloadFile { .. }) {
+                    let connection = connection.clone();
+                    let bus_name = bus_name.clone();
+                    let snapshot = Arc::clone(&snapshot);
+                    let ctx = ctx.clone();
+                    tokio::spawn(async move {
+                        match connect_files_proxy_at(&connection, &bus_name).await {
+                            Ok(files) => handle_file_command(&files, cmd, &snapshot, &ctx).await,
+                            Err(e) => set_file_err(&snapshot, &ctx, e),
+                        }
+                    });
+                    continue;
+                }
                 handle_command(
                     &proxy,
                     files_proxy.as_ref(),
@@ -1329,23 +1344,32 @@ async fn handle_file_command(
             file_id,
             dest_path,
             acknowledge_abuse,
-        } => match files
-            .download_file(&account_id, &file_id, &dest_path, acknowledge_abuse)
-            .await
-        {
-            Ok(dl) if dl.downloaded => update_snapshot(snapshot, ctx, |s| {
-                s.pending_abuse_consent = None;
-                s.files_feedback = Some(Ok(format!("Saved to {}", dl.output_path)));
-            }),
-            Ok(dl) if dl.requires_abuse_consent => update_snapshot(snapshot, ctx, |s| {
-                s.pending_abuse_consent = Some((file_id, dest_path));
-                s.files_feedback = Some(Err(dl.message));
-            }),
-            Ok(dl) => update_snapshot(snapshot, ctx, |s| {
-                s.files_feedback = Some(Err(dl.message));
-            }),
-            Err(err) => set_file_err(snapshot, ctx, err),
-        },
+        } => {
+            let result = files
+                .download_file(&account_id, &file_id, &dest_path, acknowledge_abuse)
+                .await;
+            update_snapshot(snapshot, ctx, |s| {
+                if s.files_account
+                    .as_ref()
+                    .is_some_and(|active| *active != account_id)
+                {
+                    return;
+                }
+                s.files_feedback = Some(match result {
+                    Ok(dl) if dl.downloaded => {
+                        s.pending_abuse_consent = None;
+                        Ok(format!("Saved to {}", dl.output_path))
+                    }
+                    Ok(dl) => {
+                        if dl.requires_abuse_consent {
+                            s.pending_abuse_consent = Some((file_id, dest_path));
+                        }
+                        Err(dl.message)
+                    }
+                    Err(e) => Err(e.to_string()),
+                });
+            });
+        }
         DaemonCommand::UploadFile {
             lang,
             account_id,

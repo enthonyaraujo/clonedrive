@@ -13,6 +13,9 @@ use clonedrive_ipc::{
     RevisionDto, SharedDriveDto, StorageQuotaDto,
 };
 use clonedrive_storage::{QuotaRecord, RemoteNodeRecord, ThumbnailLruCache};
+use clonedrive_transfer_engine::{
+    ComputedChecksums, TransferEngine, TransferError, new_download_job,
+};
 use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
@@ -658,27 +661,24 @@ impl FilesService {
             .files_get(file_id)
             .await
             .map_err(|err| zbus::fdo::Error::Failed(err.to_string()))?;
-        let dest = Path::new(dest_path);
-
-        match rt
-            .drive
-            .download_file_to_path(
-                file_id,
-                dest,
-                acknowledge_abuse,
-                meta.sha256_checksum.as_deref(),
-            )
-            .await
+        match download_binary(
+            &self.orchestrator.transfer_engine(),
+            &rt,
+            meta,
+            dest_path,
+            acknowledge_abuse,
+        )
+        .await
         {
             Ok(dl) => Ok(DownloadOutcomeDto {
                 downloaded: true,
                 requires_abuse_consent: false,
-                output_path: dl.output_path.display().to_string(),
-                bytes_written: dl.bytes_written,
+                output_path: dest_path.to_owned(),
+                bytes_written: dl.bytes_hashed,
                 sha256_hex: dl.sha256_hex,
-                message: format!("Downloaded {} bytes", dl.bytes_written),
+                message: format!("Downloaded {} bytes", dl.bytes_hashed),
             }),
-            Err(DriveApiError::AbuseConsentRequired { file_id }) => Ok(DownloadOutcomeDto {
+            Err(TransferError::AbuseConsentRequired { file_id }) => Ok(DownloadOutcomeDto {
                 downloaded: false,
                 requires_abuse_consent: true,
                 output_path: String::new(),
@@ -912,10 +912,12 @@ impl FilesService {
             .await
             .map_err(|err| zbus::fdo::Error::Failed(format!("failed to create dest_dir: {err}")))?;
 
+        let engine = self.orchestrator.transfer_engine();
         Ok(
             run_bounded_batch(file_ids, DEFAULT_BATCH_CONCURRENCY, move |fid| {
                 let rt = Arc::clone(&rt);
                 let out_dir = out_dir.clone();
+                let engine = engine.clone();
                 async move {
                     let meta = rt
                         .drive
@@ -929,19 +931,13 @@ impl FilesService {
                     {
                         dest = out_dir.join(disambiguate_filename(&safe_name, &parsed_id));
                     }
-                    let dl = rt
-                        .drive
-                        .download_file_to_path(
-                            &fid,
-                            &dest,
-                            acknowledge_abuse,
-                            meta.sha256_checksum.as_deref(),
-                        )
+                    let dest = dest.to_str().ok_or("non-UTF-8 download destination")?;
+                    let dl = download_binary(&engine, &rt, meta, dest, acknowledge_abuse)
                         .await
                         .map_err(|err| err.to_string())?;
                     Ok((
-                        dl.output_path.display().to_string(),
-                        format!("Downloaded {} bytes", dl.bytes_written),
+                        dest.to_owned(),
+                        format!("Downloaded {} bytes", dl.bytes_hashed),
                     ))
                 }
             })
@@ -1061,6 +1057,28 @@ where
             })
         })
         .collect()
+}
+
+async fn download_binary(
+    engine: &TransferEngine,
+    rt: &AccountRuntime,
+    meta: DriveFile,
+    dest: &str,
+    consent: bool,
+) -> Result<ComputedChecksums, TransferError> {
+    let job = new_download_job(
+        meta.id,
+        dest,
+        meta.size.unwrap_or(0),
+        meta.sha256_checksum,
+        meta.md5_checksum,
+        Some(meta.name),
+        Some(meta.mime_type),
+        false,
+        consent,
+        clonedrive_storage::TransferPriority::Interactive,
+    );
+    engine.download_now(&rt.transfer_context(), job).await
 }
 
 fn persist_drive_files(rt: &AccountRuntime, files: &[DriveFile]) {
