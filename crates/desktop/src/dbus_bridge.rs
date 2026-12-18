@@ -9,6 +9,7 @@ use clonedrive_ipc::{
     connect_transfers_proxy_at,
 };
 use futures_core::Stream;
+use secrecy::{ExposeSecret, SecretString};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::Context as TaskContext;
@@ -23,7 +24,7 @@ pub(crate) enum DaemonCommand {
     StartLogin {
         auth_mode: String,
         client_id: String,
-        client_secret: String,
+        client_secret: SecretString,
     },
     RemoveAccount {
         account_id: String,
@@ -267,6 +268,7 @@ pub(crate) struct DaemonSnapshot {
 pub(crate) struct DbusBridge {
     snapshot: Arc<Mutex<DaemonSnapshot>>,
     command_tx: mpsc::UnboundedSender<DaemonCommand>,
+    bus_name: String,
 }
 
 impl DbusBridge {
@@ -277,6 +279,7 @@ impl DbusBridge {
         let (command_tx, command_rx) = mpsc::unbounded_channel();
 
         let shared = Arc::clone(&snapshot);
+        let worker_name = bus_name.clone();
         std::thread::Builder::new()
             .name("clonedrive-dbus-bridge".to_owned())
             .spawn(move || {
@@ -284,7 +287,7 @@ impl DbusBridge {
                     .enable_all()
                     .build();
                 if let Ok(rt) = runtime {
-                    rt.block_on(run_dbus_loop(ctx, bus_name, shared, command_rx));
+                    rt.block_on(run_dbus_loop(ctx, worker_name, shared, command_rx));
                 }
             })
             .ok();
@@ -292,6 +295,16 @@ impl DbusBridge {
         Self {
             snapshot,
             command_tx,
+            bus_name,
+        }
+    }
+
+    /// A failed session connection terminates the worker, so a queued refresh alone cannot retry.
+    pub(crate) fn reconnect(&mut self, ctx: &egui::Context) {
+        if self.command_tx.is_closed() {
+            *self = Self::spawn(ctx.clone(), self.bus_name.clone());
+        } else {
+            self.send(DaemonCommand::Refresh);
         }
     }
 
@@ -570,7 +583,7 @@ async fn handle_command(
                 s.login_feedback = None;
             });
             let result = proxy
-                .start_login(&auth_mode, &client_id, &client_secret)
+                .start_login(&auth_mode, &client_id, client_secret.expose_secret())
                 .await;
             match result {
                 Ok(acct) => {
@@ -1440,7 +1453,16 @@ async fn refresh_from_daemon(
 ) {
     match (proxy.get_status().await, proxy.get_version().await) {
         (Ok(status), Ok(version)) => {
-            let accounts = proxy.list_accounts().await.unwrap_or_default();
+            let accounts = match proxy.list_accounts().await {
+                Ok(accounts) => accounts,
+                Err(error) => {
+                    update_snapshot(snapshot, ctx, |s| {
+                        s.connected = false;
+                        s.last_error = Some(error.to_string());
+                    });
+                    return;
+                }
+            };
             let (summary, jobs) = if let Some(tp) = transfers {
                 (
                     tp.get_transfer_summary().await.unwrap_or_default(),

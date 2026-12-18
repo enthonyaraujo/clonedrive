@@ -6,31 +6,16 @@ use clonedrive_core::{Language, TextKey, t};
 use clonedrive_ipc::AccountSummary;
 use egui::{RichText, TextEdit, Ui};
 
-/// Advanced custom credential ownership mode inside the collapsible BYOC section.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum WizardAuthMode {
-    #[default]
-    Byoc,
-    PersonalTesting,
-}
+use secrecy::SecretString;
+use zeroize::Zeroizing;
 
-impl WizardAuthMode {
-    const fn as_ipc_str(self) -> &'static str {
-        match self {
-            Self::Byoc => "byoc",
-            Self::PersonalTesting => "personal_testing",
-        }
-    }
-}
-
-/// UI state for the Accounts view, default Google sign-in, and optional BYOC advanced section.
-///
-/// `client_secret` is cleared immediately upon submission to `clonedrived`.
-#[derive(Debug, Default)]
+/// Keep the masked input out of debug representations and clear it on submission.
+#[derive(Default)]
 pub(crate) struct AccountsViewState {
-    pub(crate) mode: WizardAuthMode,
-    pub(crate) client_id: String,
-    pub(crate) client_secret: String,
+    testing: bool,
+    client_id: String,
+    client_secret: Zeroizing<String>,
+    cloud_result: Option<std::io::Result<()>>,
     pub(crate) confirming_remove_id: Option<String>,
     pub(crate) revoke_remote: bool,
     pub(crate) purge_local: bool,
@@ -45,8 +30,6 @@ impl AccountsViewState {
     }
 }
 
-/// Renders the native Accounts management view with one-click Google sign-in and optional
-/// collapsible BYOC advanced settings.
 pub(crate) fn render_accounts_view(
     ui: &mut Ui,
     palette: Palette,
@@ -57,7 +40,12 @@ pub(crate) fn render_accounts_view(
 ) {
     render_linked_accounts_card(ui, palette, lang, snapshot, bridge, state);
     ui.add_space(Spacing::LG);
-    render_connect_account_card(ui, palette, lang, snapshot, bridge, state);
+    surface_card(ui, palette, |ui| {
+        ui.set_width(ui.available_width());
+        ui.collapsing(t(lang, TextKey::AccountsWizardTitle), |ui| {
+            render_login_form(ui, palette, lang, snapshot, bridge, state);
+        });
+    });
 }
 
 fn format_auth_mode_label(auth_mode: &str, lang: Language) -> &str {
@@ -147,17 +135,6 @@ fn render_account_row(
                 );
             });
 
-            ui.add_space(Spacing::XS);
-            ui.label(
-                RichText::new(format!(
-                    "ID: {} · state: {}",
-                    acct.account_id, acct.state_dir
-                ))
-                .monospace()
-                .size(11.5)
-                .color(palette.text_muted),
-            );
-
             if acct.testing_mode_hint {
                 ui.add_space(Spacing::XS);
                 ui.label(
@@ -228,7 +205,54 @@ fn render_account_row_actions(
     }
 }
 
-fn render_connect_account_card(
+fn valid_client_id(input: &str) -> bool {
+    input
+        .trim()
+        .strip_suffix(".apps.googleusercontent.com")
+        .is_some_and(|prefix| {
+            !prefix.is_empty()
+                && prefix
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+
+fn valid_secret(input: &str) -> bool {
+    !input.trim().is_empty() && input.trim().bytes().all(|b| b.is_ascii_graphic())
+}
+
+fn login_error(error: &str) -> TextKey {
+    let message = error.to_ascii_lowercase();
+    if message.contains("secret service") || message.contains("keyring") {
+        TextKey::AuthKeyring
+    } else if message.contains("access_denied") || message.contains("denied") {
+        TextKey::AuthDenied
+    } else if message.contains("timed out") || message.contains("timeout") {
+        TextKey::AuthTimeout
+    } else {
+        TextKey::AuthFailed
+    }
+}
+
+fn render_credential_guide(ui: &mut Ui, lang: Language, state: &mut AccountsViewState) {
+    ui.collapsing(t(lang, TextKey::CloudGuide), |ui| {
+        for key in [
+            TextKey::CloudProject,
+            TextKey::CloudAudience,
+            TextKey::CloudScopes,
+        ] {
+            ui.label(t(lang, key));
+        }
+        if ui.link(t(lang, TextKey::CloudOpen)).clicked() {
+            state.cloud_result = Some(open::that_detached("https://console.cloud.google.com/"));
+        }
+        if matches!(state.cloud_result, Some(Err(_))) {
+            ui.label(t(lang, TextKey::CloudOpenFailed));
+        }
+    });
+}
+
+pub(crate) fn render_login_form(
     ui: &mut Ui,
     palette: Palette,
     lang: Language,
@@ -236,130 +260,117 @@ fn render_connect_account_card(
     bridge: &DbusBridge,
     state: &mut AccountsViewState,
 ) {
-    surface_card(ui, palette, |ui| {
-        ui.set_width(ui.available_width());
-        ui.label(
-            RichText::new(t(lang, TextKey::AccountsWizardTitle))
-                .size(15.5)
-                .strong()
-                .color(palette.text_primary),
-        );
-        ui.add_space(Spacing::XS);
-        ui.label(
-            RichText::new(t(lang, TextKey::AccountsConnectSubtitle))
-                .size(12.5)
-                .color(palette.text_secondary),
-        );
-
-        ui.add_space(Spacing::MD);
-        ui.horizontal(|ui| {
-            ui.selectable_value(
-                &mut state.mode,
-                WizardAuthMode::Byoc,
-                t(lang, TextKey::AccountsModeByoc),
+    ui.label(
+        RichText::new(t(lang, TextKey::AccountsConnectSubtitle))
+            .size(15.0)
+            .color(palette.text_secondary),
+    );
+    ui.add_space(6.0);
+    render_credential_guide(ui, lang, state);
+    ui.add_space(10.0);
+    let mut enter = false;
+    ui.add_enabled_ui(!snapshot.login_in_progress, |ui| {
+        let id_label = ui.label(RichText::new(t(lang, TextKey::AccountsClientIdLabel)).strong());
+        let id = ui
+            .add(
+                TextEdit::singleline(&mut state.client_id)
+                    .desired_width(f32::INFINITY)
+                    .margin(egui::Margin::symmetric(12, 11))
+                    .hint_text("123456-abc.apps.googleusercontent.com"),
+            )
+            .labelled_by(id_label.id);
+        if !state.client_id.is_empty() && !id.has_focus() && !valid_client_id(&state.client_id) {
+            ui.colored_label(palette.error.fg, t(lang, TextKey::ClientIdInvalid));
+        }
+        ui.add_space(4.0);
+        let secret_label =
+            ui.label(RichText::new(t(lang, TextKey::AccountsClientSecretLabel)).strong());
+        let secret = ui
+            .add(
+                TextEdit::singleline(&mut *state.client_secret)
+                    .password(true)
+                    .desired_width(f32::INFINITY)
+                    .margin(egui::Margin::symmetric(12, 11))
+                    .hint_text("••••••••••••••••"),
+            )
+            .labelled_by(secret_label.id);
+        enter = secret.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if !state.client_secret.is_empty()
+            && !secret.has_focus()
+            && !valid_secret(&state.client_secret)
+        {
+            ui.colored_label(palette.error.fg, t(lang, TextKey::SecretRequired));
+        }
+        ui.checkbox(&mut state.testing, t(lang, TextKey::AccountsModePersonal));
+        if state.testing {
+            ui.label(
+                RichText::new(t(lang, TextKey::AccountsTestingCaveat))
+                    .small()
+                    .color(palette.text_secondary),
             );
-            ui.selectable_value(
-                &mut state.mode,
-                WizardAuthMode::PersonalTesting,
-                t(lang, TextKey::AccountsModePersonal),
-            );
-        });
-
-        if state.mode == WizardAuthMode::PersonalTesting {
-            ui.add_space(Spacing::SM);
-            egui::Frame::new()
-                .fill(palette.conflict.bg)
-                .stroke(egui::Stroke::new(1.0, palette.conflict.border))
-                .corner_radius(egui::CornerRadius::same(6))
-                .inner_margin(egui::Margin::same(10))
-                .show(ui, |ui| {
-                    ui.label(
-                        RichText::new(t(lang, TextKey::AccountsTestingCaveat))
-                            .size(12.0)
-                            .color(palette.conflict.fg),
-                    );
-                });
         }
-
-        ui.add_space(Spacing::MD);
-        render_credentials_inputs(ui, palette, lang, state);
-
-        ui.add_space(Spacing::MD);
-        let can_submit =
-            snapshot.connected && !snapshot.login_in_progress && !state.client_id.trim().is_empty();
-        let btn_text = if snapshot.login_in_progress {
-            t(lang, TextKey::AccountsSigningIn)
-        } else {
-            t(lang, TextKey::AccountsSignInButton)
-        };
-        let submit_btn = egui::Button::new(
-            RichText::new(btn_text)
-                .size(13.5)
-                .strong()
-                .color(palette.accent_on_fill),
-        )
-        .fill(palette.accent)
-        .min_size(egui::vec2(220.0, 36.0));
-
-        if ui.add_enabled(can_submit, submit_btn).clicked() {
-            let submitted_secret = std::mem::take(&mut state.client_secret);
-            bridge.send(DaemonCommand::StartLogin {
-                auth_mode: state.mode.as_ipc_str().to_owned(),
-                client_id: state.client_id.trim().to_owned(),
-                client_secret: submitted_secret,
-            });
-        }
-
-        if let Some(ref feedback) = snapshot.login_feedback {
-            ui.add_space(Spacing::SM);
-            match feedback {
-                Ok(msg) => {
-                    ui.label(RichText::new(msg).color(palette.synced.fg));
-                }
-                Err(err) => {
-                    ui.label(RichText::new(err).color(palette.error.fg));
-                }
-            }
-        }
-
-        ui.add_space(Spacing::SM);
-        ui.label(
-            RichText::new(t(lang, TextKey::AccountsNoTokensNotice))
-                .size(11.5)
-                .color(palette.text_muted),
-        );
     });
+    let ready = snapshot.connected
+        && !snapshot.login_in_progress
+        && valid_client_id(&state.client_id)
+        && valid_secret(&state.client_secret);
+    let label = if snapshot.login_in_progress {
+        TextKey::AccountsSigningIn
+    } else {
+        TextKey::AccountsSignInButton
+    };
+    let button = egui::Button::new((
+        egui::Atom::grow(),
+        RichText::new(t(lang, label))
+            .size(15.0)
+            .strong()
+            .color(palette.accent_on_fill),
+        egui::Atom::grow(),
+    ))
+    .min_size(egui::vec2(ui.available_width(), 44.0))
+    .corner_radius(22)
+    .fill(palette.accent);
+    if ui.add_enabled(ready, button).clicked() || (ready && enter) {
+        let secret = std::mem::take(&mut state.client_secret);
+        bridge.send(DaemonCommand::StartLogin {
+            auth_mode: if state.testing {
+                "personal_testing"
+            } else {
+                "byoc"
+            }
+            .to_owned(),
+            client_id: state.client_id.trim().to_owned(),
+            client_secret: SecretString::from(secret.trim().to_owned()),
+        });
+    }
+    if let Some(Err(error)) = &snapshot.login_feedback {
+        ui.colored_label(palette.error.fg, t(lang, login_error(error)));
+    }
+    ui.label(
+        RichText::new(t(lang, TextKey::AccountsNoTokensNotice))
+            .size(12.5)
+            .color(palette.text_muted),
+    );
 }
 
-fn render_credentials_inputs(
-    ui: &mut Ui,
-    palette: Palette,
-    lang: Language,
-    state: &mut AccountsViewState,
-) {
-    ui.label(
-        RichText::new(t(lang, TextKey::AccountsClientIdLabel))
-            .size(12.5)
-            .strong()
-            .color(palette.text_secondary),
-    );
-    ui.add(
-        TextEdit::singleline(&mut state.client_id)
-            .desired_width(480.0)
-            .hint_text("1234567890-xxxx.apps.googleusercontent.com"),
-    );
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    ui.add_space(Spacing::SM);
-    ui.label(
-        RichText::new(t(lang, TextKey::AccountsClientSecretLabel))
-            .size(12.5)
-            .strong()
-            .color(palette.text_secondary),
-    );
-    ui.add(
-        TextEdit::singleline(&mut state.client_secret)
-            .password(true)
-            .desired_width(480.0)
-            .hint_text("GOCSPX-..."),
-    );
+    #[test]
+    fn desktop_login_rejects_missing_or_misplaced_credentials() {
+        for id in [
+            "",
+            "person@example.org",
+            ".apps.googleusercontent.com",
+            "foo bar.apps.googleusercontent.com",
+            "id.apps.googleusercontent.com.example.org",
+        ] {
+            assert!(!valid_client_id(id));
+        }
+        assert!(valid_client_id(" 123-example.apps.googleusercontent.com\n"));
+        assert!(!valid_secret("  "));
+        assert!(!valid_secret("two words"));
+        assert!(valid_secret(" sample-value "));
+    }
 }

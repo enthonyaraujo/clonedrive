@@ -10,12 +10,12 @@ use crate::files_view::{
 };
 use crate::icons::{IconKind, paint_icon};
 use crate::sync_view::{SyncViewState, render_mass_delete_modal, render_sync_view};
-use crate::theme::{Palette, Radius, ResolvedTheme, Spacing, apply_theme};
+use crate::theme::{Palette, ResolvedTheme, Spacing, apply_theme};
 use crate::transfers_view::{
     TransfersViewState, build_four_concurrent_transfers_bench, render_transfers_view,
 };
 use clonedrive_core::{AppConfig, AppPaths, Language, TextKey, ThemePreference, t};
-use egui::{CornerRadius, Frame, Key, Margin, Modifiers, RichText, Stroke, Ui};
+use egui::{Frame, Key, Margin, Modifiers, RichText, Stroke, Ui};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -106,11 +106,14 @@ impl DesktopApp {
         backend_label: String,
     ) -> Self {
         let paths = AppPaths::resolve().ok();
-        let config = paths
+        let mut config = paths
             .as_ref()
             .and_then(|p| AppConfig::load_or_default(&p.config_file()).ok())
             .unwrap_or_default();
 
+        if paths.as_ref().is_some_and(|p| !p.config_file().exists()) {
+            config.language = Language::detect_from_env();
+        }
         let bridge = DbusBridge::spawn(cc.egui_ctx.clone(), bus_name);
         let resolved = ResolvedTheme::resolve(config.theme, false);
         let palette = apply_theme(&cc.egui_ctx, resolved);
@@ -221,70 +224,179 @@ impl DesktopApp {
         }
     }
 
+    fn welcome_header(&mut self, ui: &mut Ui) {
+        let palette = self.palette;
+        let lang = self.config.language;
+        ui.horizontal(|ui| {
+            paint_icon(ui, IconKind::BrandMark, 32.0, palette.accent);
+            ui.label(
+                RichText::new(t(lang, TextKey::AppTitle))
+                    .size(21.0)
+                    .strong(),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                egui::ComboBox::from_id_salt("welcome_language")
+                    .selected_text(lang.display_name())
+                    .show_ui(ui, |ui| {
+                        for language in [Language::PtBr, Language::En] {
+                            ui.selectable_value(
+                                &mut self.config.language,
+                                language,
+                                language.display_name(),
+                            );
+                        }
+                    });
+            });
+        });
+        if lang != self.config.language {
+            self.persist_config();
+        }
+        if let Some(err) = &self.config_save_error {
+            ui.colored_label(palette.error.fg, err);
+        }
+    }
+
+    fn render_welcome(&mut self, ui: &mut Ui, snapshot: &crate::dbus_bridge::DaemonSnapshot) {
+        let palette = self.palette;
+        let lang = self.config.language;
+        egui::CentralPanel::default()
+            .frame(
+                Frame::new()
+                    .fill(palette.bg_canvas)
+                    .inner_margin(Margin::symmetric(28, 20)),
+            )
+            .show(ui, |ui| {
+                self.welcome_header(ui);
+                egui::ScrollArea::vertical()
+                    .id_salt("welcome_scroll")
+                    .show(ui, |ui| {
+                        let width = ui.available_width().min(940.0);
+                        let inset = (ui.available_width() - width) * 0.5;
+                        let compact = width < 685.0;
+                        let form_width = if compact {
+                            width
+                        } else {
+                            (width * 0.54).min(476.0)
+                        };
+                        let gap = if width > 800.0 { 60.0 } else { 22.0 };
+                        let height = if snapshot.connected { 490.0 } else { 355.0 };
+                        ui.add_space(((ui.available_height() - height) * 0.45).max(14.0));
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            ui.add_space(inset);
+                            if !compact {
+                                let left = width - form_width - gap;
+                                ui.allocate_ui_with_layout(
+                                    egui::vec2(left, 0.0),
+                                    egui::Layout::top_down(egui::Align::Center),
+                                    |ui| {
+                                        ui.set_width(left);
+                                        ui.add_space((height - 355.0) * 0.45);
+                                        crate::welcome::intro(ui, palette, lang);
+                                    },
+                                );
+                                ui.add_space(gap);
+                            }
+                            egui::Frame::new()
+                                .fill(palette.bg_surface)
+                                .corner_radius(24)
+                                .stroke(Stroke::new(1.0, palette.border_subtle))
+                                .inner_margin(26)
+                                .show(ui, |ui| {
+                                    ui.vertical(|ui| {
+                                        ui.set_width((form_width - 54.0).max(100.0));
+                                        ui.spacing_mut().item_spacing = egui::vec2(8.0, 9.0);
+                                        if snapshot.connected {
+                                            ui.label(
+                                                RichText::new(t(
+                                                    lang,
+                                                    TextKey::AccountsWizardTitle,
+                                                ))
+                                                .size(25.0)
+                                                .strong(),
+                                            );
+                                            crate::accounts_view::render_login_form(
+                                                ui,
+                                                palette,
+                                                lang,
+                                                snapshot,
+                                                &self.bridge,
+                                                &mut self.accounts_view,
+                                            );
+                                        } else {
+                                            crate::welcome::service_help(
+                                                ui,
+                                                lang,
+                                                snapshot,
+                                                &mut self.bridge,
+                                            );
+                                        }
+                                    });
+                                });
+                        });
+                    });
+            });
+    }
+
     fn render_sidebar(&mut self, ui: &mut Ui, connected: bool, paused: bool) {
         let lang = self.config.language;
         let palette = self.palette;
-
-        ui.add_space(Spacing::SM);
+        ui.spacing_mut().item_spacing.y = 4.0;
+        ui.add_space(6.0);
         ui.horizontal(|ui| {
-            paint_icon(ui, IconKind::BrandMark, 28.0, palette.accent);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                ui.label(
-                    RichText::new(t(lang, TextKey::AppTitle))
-                        .size(15.0)
-                        .strong()
-                        .color(palette.text_primary),
-                );
-                ui.label(
-                    RichText::new(t(lang, TextKey::AppSubtitle))
-                        .size(11.0)
-                        .color(palette.text_muted),
-                );
-            });
+            ui.add_space(6.0);
+            paint_icon(ui, IconKind::BrandMark, 30.0, palette.accent);
+            ui.label(
+                RichText::new(t(lang, TextKey::AppTitle))
+                    .size(19.0)
+                    .strong(),
+            );
         });
-
-        ui.add_space(Spacing::LG);
-
+        ui.add_space(16.0);
         for view in NavView::ALL {
+            if view == NavView::Sync {
+                ui.separator();
+            }
             let selected = self.active_view == view;
-            let fill = if selected {
-                palette.accent_tint
-            } else {
-                egui::Color32::TRANSPARENT
-            };
-            let stroke = if selected {
-                Stroke::new(1.0, palette.accent)
-            } else {
-                Stroke::NONE
-            };
-            let text_color = if selected {
+            let label = t(lang, view.label_key());
+            let (rect, response) = ui
+                .allocate_exact_size(egui::vec2(ui.available_width(), 40.0), egui::Sense::click());
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::Button, true, selected, label)
+            });
+            let color = if selected {
                 palette.accent
             } else {
                 palette.text_primary
             };
-
-            let resp = Frame::new()
-                .fill(fill)
-                .stroke(stroke)
-                .corner_radius(CornerRadius::same(Radius::SM))
-                .inner_margin(Margin::symmetric(10, 7))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        paint_icon(ui, view.icon(), 16.0, text_color);
-                        ui.add_space(Spacing::XS);
-                        ui.label(
-                            RichText::new(t(lang, view.label_key()))
-                                .size(13.0)
-                                .color(text_color),
-                        );
-                    });
-                })
-                .response
-                .interact(egui::Sense::click());
-
-            if resp.clicked() {
+            if selected || response.hovered() || response.has_focus() {
+                ui.painter().rect_filled(
+                    rect,
+                    20,
+                    if selected {
+                        palette.accent_tint
+                    } else {
+                        palette.bg_surface_elevated
+                    },
+                );
+            }
+            crate::icons::paint_at(
+                ui.painter(),
+                view.icon(),
+                egui::Rect::from_center_size(
+                    rect.left_center() + egui::vec2(23.0, 0.0),
+                    egui::Vec2::splat(21.0),
+                ),
+                color,
+            );
+            ui.painter().text(
+                rect.left_center() + egui::vec2(46.0, 0.0),
+                egui::Align2::LEFT_CENTER,
+                label,
+                egui::FontId::proportional(14.5),
+                color,
+            );
+            if response.clicked() {
                 self.active_view = view;
             }
         }
@@ -895,7 +1007,6 @@ impl eframe::App for DesktopApp {
             self.input_driven_frames.fetch_add(1, Ordering::SeqCst);
         }
 
-        self.handle_keyboard_shortcuts(&ctx);
         if matches!(self.audit_mode, AuditMode::Idle { .. }) && painted > 5 {
             tracing::debug!(
                 painted,
@@ -918,6 +1029,15 @@ impl eframe::App for DesktopApp {
         let connected = snapshot.connected;
         let paused = snapshot.status.as_ref().is_some_and(|s| s.paused);
 
+        if (!connected || snapshot.accounts.is_empty())
+            && snapshot.sync_status.mass_delete_gates.is_empty()
+            && matches!(self.audit_mode, AuditMode::None | AuditMode::Idle { .. })
+        {
+            self.active_view = NavView::Overview;
+            self.render_welcome(ui, &snapshot);
+            return;
+        }
+        self.handle_keyboard_shortcuts(&ctx);
         egui::Panel::left("nav_sidebar")
             .resizable(false)
             .exact_size(Spacing::SIDEBAR_WIDTH)
@@ -938,16 +1058,18 @@ impl eframe::App for DesktopApp {
                     .inner_margin(Margin::same(Spacing::XL as i8)),
             )
             .show(ui, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.label(
-                        RichText::new(t(lang, self.active_view.label_key()))
-                            .size(30.0)
-                            .strong()
-                            .color(palette.text_primary),
-                    );
-                    ui.add_space(Spacing::LG);
-                    self.render_active_view(ui, &snapshot, scroll_offset);
-                });
+                egui::ScrollArea::vertical()
+                    .id_salt(self.active_view as u8)
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(t(lang, self.active_view.label_key()))
+                                .size(30.0)
+                                .strong()
+                                .color(palette.text_primary),
+                        );
+                        ui.add_space(Spacing::LG);
+                        self.render_active_view(ui, &snapshot, scroll_offset);
+                    });
             });
 
         // Always surface blocking Mass-Deletion Safety Modal regardless of active view (`T-D01`).

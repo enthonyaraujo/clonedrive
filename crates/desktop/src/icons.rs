@@ -19,7 +19,11 @@ pub(crate) enum IconKind {
 /// Paints a crisp `HiDPI` vector icon inside `ui`.
 pub(crate) fn paint_icon(ui: &mut Ui, kind: IconKind, size: f32, color: Color32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
-    let painter = ui.painter();
+    paint_at(ui.painter(), kind, rect, color);
+}
+
+pub(crate) fn paint_at(painter: &Painter, kind: IconKind, rect: Rect, color: Color32) {
+    let size = rect.width();
     let stroke = Stroke::new((size / 12.0).max(1.4), color);
     let center = rect.center();
     let radius = size * 0.36;
@@ -47,7 +51,23 @@ fn paint_brand_mark(
     size: f32,
     color: Color32,
 ) {
-    painter.rect_filled(rect, CornerRadius::same(5), color);
+    let offset = size * 0.16;
+    painter.circle_filled(center - Vec2::new(0.0, offset * 0.36), size * 0.35, color);
+    for side in [-1.0, 1.0] {
+        painter.circle_filled(
+            center + Vec2::new(side * size * 0.24, size * 0.10),
+            size * 0.25,
+            color,
+        );
+    }
+    painter.rect_filled(
+        Rect::from_center_size(
+            rect.center() + Vec2::new(0.0, size * 0.20),
+            Vec2::new(size * 0.48, size * 0.30),
+        ),
+        0,
+        color,
+    );
     let inner = Stroke::new((size / 10.0).max(1.8), Color32::WHITE);
     let left_pt = Pos2::new(center.x - radius * 0.65, center.y + radius * 0.05);
     let mid_pt = Pos2::new(center.x - radius * 0.1, center.y + radius * 0.55);

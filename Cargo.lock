@@ -1003,9 +1003,12 @@ dependencies = [
  "eframe",
  "egui",
  "futures-core",
+ "open",
+ "secrecy",
  "tokio",
  "tracing",
  "zbus 6.6.0",
+ "zeroize",
 ]
 
 [[package]]

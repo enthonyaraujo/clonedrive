@@ -42,7 +42,7 @@ impl Spacing {
 pub(crate) struct Radius;
 
 impl Radius {
-    pub(crate) const SM: u8 = 6;
+    pub(crate) const SM: u8 = 9;
     pub(crate) const MD: u8 = 16;
     pub(crate) const PILL: u8 = 255;
 }
@@ -91,18 +91,18 @@ impl Palette {
     /// Crisp Nordic-slate Linux light palette.
     pub(crate) const fn light() -> Self {
         Self {
-            bg_canvas: Color32::from_rgb(0xF7, 0xF8, 0xFA),
-            bg_sidebar: Color32::from_rgb(0xEF, 0xF2, 0xF6),
+            bg_canvas: Color32::from_rgb(0xF5, 0xF8, 0xFE),
+            bg_sidebar: Color32::from_rgb(0xFF, 0xFF, 0xFF),
             bg_surface: Color32::from_rgb(0xFF, 0xFF, 0xFF),
             bg_surface_elevated: Color32::from_rgb(0xF2, 0xF5, 0xF9),
             border_subtle: Color32::from_rgb(0xD8, 0xDE, 0xE9),
             border_strong: Color32::from_rgb(0xBC, 0xC6, 0xD6),
-            text_primary: Color32::from_rgb(0x16, 0x1B, 0x22),
+            text_primary: Color32::from_rgb(0x18, 0x26, 0x3D),
             text_secondary: Color32::from_rgb(0x4B, 0x55, 0x63),
             text_muted: Color32::from_rgb(0x5B, 0x67, 0x7A),
-            accent: Color32::from_rgb(0x1D, 0x5F, 0xD1),
+            accent: Color32::from_rgb(0x14, 0x58, 0xCA),
             accent_hover: Color32::from_rgb(0x17, 0x4E, 0xB0),
-            accent_tint: Color32::from_rgb(0xE7, 0xF0, 0xFD),
+            accent_tint: Color32::from_rgb(0xDF, 0xEC, 0xFF),
             accent_on_fill: Color32::WHITE,
             synced: BadgeColors {
                 fg: Color32::from_rgb(0x15, 0x73, 0x47),
@@ -110,8 +110,8 @@ impl Palette {
                 border: Color32::from_rgb(0xB7, 0xE2, 0xC9),
             },
             syncing: BadgeColors {
-                fg: Color32::from_rgb(0x1D, 0x5F, 0xD1),
-                bg: Color32::from_rgb(0xE7, 0xF0, 0xFD),
+                fg: Color32::from_rgb(0x14, 0x58, 0xCA),
+                bg: Color32::from_rgb(0xDF, 0xEC, 0xFF),
                 border: Color32::from_rgb(0xBF, 0xD7, 0xFB),
             },
             offline_pinned: BadgeColors {
@@ -198,7 +198,7 @@ pub(crate) fn apply_theme(ctx: &Context, theme: ResolvedTheme) -> Palette {
 
     visuals.panel_fill = palette.bg_canvas;
     visuals.window_fill = palette.bg_surface;
-    visuals.extreme_bg_color = palette.bg_sidebar;
+    visuals.extreme_bg_color = palette.bg_surface_elevated;
     visuals.faint_bg_color = palette.bg_surface_elevated;
     visuals.override_text_color = Some(palette.text_primary);
     visuals.selection.bg_fill = palette.accent_tint;
@@ -222,10 +222,11 @@ pub(crate) fn apply_theme(ctx: &Context, theme: ResolvedTheme) -> Palette {
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, palette.text_primary);
     visuals.widgets.hovered.corner_radius = CornerRadius::same(Radius::SM);
 
-    visuals.widgets.active.bg_fill = palette.accent;
-    visuals.widgets.active.weak_bg_fill = palette.accent;
+    visuals.widgets.active.bg_fill = palette.accent_tint;
+    visuals.widgets.active.weak_bg_fill = palette.accent_tint;
     visuals.widgets.active.bg_stroke = Stroke::new(1.5, palette.accent_hover);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0, palette.accent_on_fill);
+    // egui also uses the active foreground for every strong label.
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0, palette.text_primary);
     visuals.widgets.active.corner_radius = CornerRadius::same(Radius::SM);
 
     visuals.window_corner_radius = CornerRadius::same(Radius::MD);
@@ -246,10 +247,10 @@ pub(crate) fn apply_theme(ctx: &Context, theme: ResolvedTheme) -> Palette {
         .insert(TextStyle::Heading, FontId::proportional(21.0));
     style
         .text_styles
-        .insert(TextStyle::Body, FontId::proportional(13.5));
+        .insert(TextStyle::Body, FontId::proportional(14.5));
     style
         .text_styles
-        .insert(TextStyle::Button, FontId::proportional(13.0));
+        .insert(TextStyle::Button, FontId::proportional(14.0));
     style
         .text_styles
         .insert(TextStyle::Small, FontId::proportional(11.5));

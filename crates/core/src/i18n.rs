@@ -123,6 +123,27 @@ pub enum TextKey {
     // Accounts & User-Supplied OAuth (BYOC / Personal Mode)
     AccountsLinkedTitle,
     AccountsEmptyHint,
+    WelcomeTitle,
+    WelcomeIntro,
+    CloudGuide,
+    CloudProject,
+    CloudAudience,
+    CloudScopes,
+    CloudOpen,
+    CloudOpenFailed,
+    ClientIdInvalid,
+    SecretRequired,
+    ServiceWaiting,
+    ServiceHelp,
+    CopyCommand,
+    ServiceError,
+    QuotaLoading,
+    QuotaError,
+    AuthDenied,
+    AuthKeyring,
+    AuthFailed,
+    AuthTimeout,
+    LimitInvalid,
     AccountsWizardTitle,
     AccountsConnectSubtitle,
     AccountsModePersonal,
@@ -305,6 +326,27 @@ pub const ALL_TEXT_KEYS: &[TextKey] = &[
     TextKey::KeyboardShortcutsHint,
     TextKey::AccountsLinkedTitle,
     TextKey::AccountsEmptyHint,
+    TextKey::WelcomeTitle,
+    TextKey::WelcomeIntro,
+    TextKey::CloudGuide,
+    TextKey::CloudProject,
+    TextKey::CloudAudience,
+    TextKey::CloudScopes,
+    TextKey::CloudOpen,
+    TextKey::CloudOpenFailed,
+    TextKey::ClientIdInvalid,
+    TextKey::SecretRequired,
+    TextKey::ServiceWaiting,
+    TextKey::ServiceHelp,
+    TextKey::CopyCommand,
+    TextKey::ServiceError,
+    TextKey::QuotaLoading,
+    TextKey::QuotaError,
+    TextKey::AuthDenied,
+    TextKey::AuthKeyring,
+    TextKey::AuthFailed,
+    TextKey::AuthTimeout,
+    TextKey::LimitInvalid,
     TextKey::AccountsWizardTitle,
     TextKey::AccountsConnectSubtitle,
     TextKey::AccountsModePersonal,
@@ -444,23 +486,23 @@ const fn translate_en(key: TextKey) -> &'static str {
         TextKey::AppTitle => "CloneDrive",
         TextKey::AppSubtitle => "Native Linux Drive Client",
         TextKey::NavOverview => "Overview",
-        TextKey::NavMyFiles => "My Files",
+        TextKey::NavMyFiles => "My Drive",
         TextKey::NavShared => "Shared",
         TextKey::NavRecents => "Recents",
         TextKey::NavStarred => "Starred",
         TextKey::NavTrash => "Trash",
         TextKey::NavTransfers => "Transfers",
-        TextKey::NavSync => "Sync & Mounts",
+        TextKey::NavSync => "Sync",
         TextKey::NavAccounts => "Accounts",
         TextKey::NavAccountsSettings => "Accounts & Settings",
         TextKey::NavSettings => "Settings",
-        TextKey::DaemonConnected => "Daemon Connected",
-        TextKey::DaemonDisconnected => "Daemon Disconnected",
+        TextKey::DaemonConnected => "Connected",
+        TextKey::DaemonDisconnected => "Disconnected",
         TextKey::DaemonPaused | TextKey::BadgePaused => "Paused",
         TextKey::DaemonRunning => "Active",
         TextKey::ActionRefresh => "Refresh",
-        TextKey::ActionPauseSync => "Pause Daemon",
-        TextKey::ActionResumeSync => "Resume Daemon",
+        TextKey::ActionPauseSync => "Pause service",
+        TextKey::ActionResumeSync => "Resume service",
         TextKey::ActionRetryConnection => "Reconnect",
         TextKey::BadgeSynced => "Synced",
         TextKey::BadgeSyncing => "Syncing",
@@ -487,7 +529,7 @@ const fn translate_en(key: TextKey) -> &'static str {
         TextKey::Stage05Notice => {
             "ID-anchored 3-way bidirectional sync, conflict resolution, and FUSE3 virtual mounts are scheduled for Stages 05–07."
         }
-        TextKey::OverviewDaemonCard => "Background Service (clonedrived)",
+        TextKey::OverviewDaemonCard => "Background service",
         TextKey::OverviewArchitectureCard => "System Boundaries",
         TextKey::OverviewReactiveCard => "Reactive Render Telemetry",
         TextKey::MetricRepaintCount => "Frames Painted",
@@ -501,21 +543,52 @@ const fn translate_en(key: TextKey) -> &'static str {
         TextKey::AccountsEmptyHint => {
             "No Google accounts are linked yet. Enter your own Google Cloud Desktop Client ID and Client Secret below to sign in via your default browser."
         }
-        TextKey::AccountsWizardTitle => "Connect Google Account (BYOC / Personal Mode)",
+        TextKey::WelcomeTitle => "Your Drive on Linux",
+        TextKey::WelcomeIntro => {
+            "Browse your files and choose which folders to sync on this computer."
+        }
+        TextKey::CloudGuide => "Where do I get these credentials?",
+        TextKey::CloudProject => "Create a Google Cloud project and enable the Google Drive API.",
+        TextKey::CloudAudience => {
+            "Configure the consent screen. For an external app in testing, add your email as a test user."
+        }
+        TextKey::CloudScopes => {
+            "In Data Access, allow Drive, openid, email and profile. Create an OAuth client of type Desktop app and copy both values."
+        }
+        TextKey::CloudOpen => "Open Google Cloud",
+        TextKey::CloudOpenFailed => "Open console.cloud.google.com in your browser.",
+        TextKey::ClientIdInvalid => "Use the full client ID ending in .apps.googleusercontent.com.",
+        TextKey::SecretRequired => "Paste the client secret from the same desktop app.",
+        TextKey::ServiceWaiting => "Connecting to the local service…",
+        TextKey::ServiceHelp => "Start the background service in a terminal, then reconnect.",
+        TextKey::CopyCommand => "Copy command",
+        TextKey::ServiceError => "Background service unavailable",
+        TextKey::QuotaLoading => "Checking storage…",
+        TextKey::QuotaError => "Could not load storage. Try refreshing.",
+        TextKey::AuthDenied => {
+            "Access denied. Check the test users and permissions in Google Cloud, then try again."
+        }
+        TextKey::AuthKeyring => "Unlock the Linux keyring and try again.",
+        TextKey::AuthFailed => {
+            "Check the client ID, secret and internet connection, then try again."
+        }
+        TextKey::AuthTimeout => {
+            "Authorization expired. Try again and finish signing in through the browser."
+        }
+        TextKey::LimitInvalid => "Use whole numbers starting at zero.",
+        TextKey::AccountsWizardTitle => "Connect your account",
         TextKey::AccountsConnectSubtitle => {
-            "Provide your own Google Cloud Desktop OAuth credentials. Signs in directly with Google OAuth 2.0 + PKCE (S256) via local 127.0.0.1 loopback with zero intermediary servers."
+            "Paste the credentials from your Google Cloud desktop app. You’ll sign in to Google in your browser."
         }
-        TextKey::AccountsModePersonal => "Personal / Testing Mode",
-        TextKey::AccountsModeByoc => "BYOC (Own Cloud Project)",
+        TextKey::AccountsModePersonal => "My project is in testing",
+        TextKey::AccountsModeByoc => "Own credentials",
         TextKey::AccountsTestingCaveat => {
-            "Testing Mode notice: Google expires External Testing refresh tokens after 7 days. Re-signing in preserves all local files and sync state."
+            "For external apps in testing, Google may ask you to reconnect after seven days."
         }
-        TextKey::AccountsClientIdLabel => "OAuth Desktop Client ID",
-        TextKey::AccountsClientSecretLabel => {
-            "OAuth Client Secret (masked, stored in Secret Service)"
-        }
-        TextKey::AccountsSignInButton => "Sign in with Google Browser",
-        TextKey::AccountsSigningIn => "Waiting for browser authorization on 127.0.0.1...",
+        TextKey::AccountsClientIdLabel => "Client ID",
+        TextKey::AccountsClientSecretLabel => "Client secret",
+        TextKey::AccountsSignInButton => "Continue in browser",
+        TextKey::AccountsSigningIn => "Finish signing in through your browser…",
         TextKey::AccountsRemoveButton => "Sign out / Remove",
         TextKey::AccountsConfirmRemove => "Confirm Removal",
         TextKey::AccountsCancelButton => "Cancel",
@@ -525,9 +598,9 @@ const fn translate_en(key: TextKey) -> &'static str {
         TextKey::AccountsStatusReauthRequired => "Re-auth Required",
         TextKey::AccountsStatusSignedOut => "Signed Out",
         TextKey::AccountsNoTokensNotice => {
-            "Tokens are stored exclusively in Linux Secret Service (oo7) and never written to disk in plaintext or returned over D-Bus."
+            "Your Google password stays in the browser. Linux stores the credentials in your keyring."
         }
-        TextKey::QuotaCardTitle => "Cloud Storage Quota",
+        TextKey::QuotaCardTitle => "Cloud storage",
         TextKey::QuotaUnlimited => "Unlimited storage plan",
         TextKey::QuotaNoAccount => "Link a Google account to view cloud storage quota.",
         TextKey::FilesAccountLabel => "Account",
@@ -663,7 +736,7 @@ const fn translate_pt_br(key: TextKey) -> &'static str {
         TextKey::AppTitle => "CloneDrive",
         TextKey::AppSubtitle => "Cliente Nativo Linux para Google Drive",
         TextKey::NavOverview => "Visão geral",
-        TextKey::NavMyFiles => "Meus arquivos",
+        TextKey::NavMyFiles => "Meu Drive",
         TextKey::NavShared => "Compartilhados",
         TextKey::NavRecents => "Recentes",
         TextKey::NavStarred => "Favoritos",
@@ -673,13 +746,13 @@ const fn translate_pt_br(key: TextKey) -> &'static str {
         TextKey::NavAccounts => "Contas",
         TextKey::NavAccountsSettings => "Contas e ajustes",
         TextKey::NavSettings => "Configurações",
-        TextKey::DaemonConnected => "Daemon conectado",
-        TextKey::DaemonDisconnected => "Daemon desconectado",
+        TextKey::DaemonConnected => "Conectado",
+        TextKey::DaemonDisconnected => "Desconectado",
         TextKey::DaemonPaused | TextKey::BadgePaused => "Pausado",
         TextKey::DaemonRunning => "Ativo",
         TextKey::ActionRefresh => "Atualizar",
-        TextKey::ActionPauseSync => "Pausar daemon",
-        TextKey::ActionResumeSync => "Retomar daemon",
+        TextKey::ActionPauseSync => "Pausar serviço",
+        TextKey::ActionResumeSync => "Retomar serviço",
         TextKey::ActionRetryConnection => "Reconectar",
         TextKey::BadgeSynced => "Sincronizado",
         TextKey::BadgeSyncing => "Sincronizando",
@@ -706,7 +779,7 @@ const fn translate_pt_br(key: TextKey) -> &'static str {
         TextKey::Stage05Notice => {
             "Sincronização bidirecional 3-way, resolução de conflitos e montagem virtual FUSE3 estão previstos para as Etapas 05–07."
         }
-        TextKey::OverviewDaemonCard => "Serviço em segundo plano (clonedrived)",
+        TextKey::OverviewDaemonCard => "Serviço em segundo plano",
         TextKey::OverviewArchitectureCard => "Fronteiras da arquitetura",
         TextKey::OverviewReactiveCard => "Telemetria de renderização reativa",
         TextKey::MetricRepaintCount => "Quadros renderizados",
@@ -720,21 +793,52 @@ const fn translate_pt_br(key: TextKey) -> &'static str {
         TextKey::AccountsEmptyHint => {
             "Nenhuma conta Google vinculada ainda. Informe abaixo o seu próprio Client ID e Client Secret Desktop do Google Cloud para entrar pelo navegador padrão."
         }
-        TextKey::AccountsWizardTitle => "Conectar conta Google (BYOC / Modo Pessoal)",
+        TextKey::WelcomeTitle => "Seu Drive no Linux",
+        TextKey::WelcomeIntro => {
+            "Acesse seus arquivos e escolha quais pastas sincronizar neste computador."
+        }
+        TextKey::CloudGuide => "Onde encontro essas credenciais?",
+        TextKey::CloudProject => "Crie um projeto no Google Cloud e ative a API Google Drive.",
+        TextKey::CloudAudience => {
+            "Configure a tela de consentimento. Se o app externo estiver em teste, adicione seu e-mail como usuário de teste."
+        }
+        TextKey::CloudScopes => {
+            "Em Acesso a dados, inclua Drive, openid, email e profile. Crie um cliente OAuth do tipo App para computador e copie os dois valores."
+        }
+        TextKey::CloudOpen => "Abrir Google Cloud",
+        TextKey::CloudOpenFailed => "Abra console.cloud.google.com no navegador.",
+        TextKey::ClientIdInvalid => "Use o ID completo, com o final .apps.googleusercontent.com.",
+        TextKey::SecretRequired => "Cole a chave secreta do mesmo app para computador.",
+        TextKey::ServiceWaiting => "Conectando ao serviço local…",
+        TextKey::ServiceHelp => "Inicie o serviço em um terminal e clique em Reconectar.",
+        TextKey::CopyCommand => "Copiar comando",
+        TextKey::ServiceError => "Serviço em segundo plano indisponível",
+        TextKey::QuotaLoading => "Consultando armazenamento…",
+        TextKey::QuotaError => "Não foi possível consultar o armazenamento. Tente atualizar.",
+        TextKey::AuthDenied => {
+            "Acesso negado. Confira os usuários de teste e as permissões no Google Cloud e tente novamente."
+        }
+        TextKey::AuthKeyring => "Desbloqueie o chaveiro do Linux e tente novamente.",
+        TextKey::AuthFailed => {
+            "Confira o ID, a chave secreta e a conexão com a internet e tente novamente."
+        }
+        TextKey::AuthTimeout => {
+            "A autorização expirou. Tente de novo e conclua o login no navegador."
+        }
+        TextKey::LimitInvalid => "Use números inteiros a partir de zero.",
+        TextKey::AccountsWizardTitle => "Conecte sua conta",
         TextKey::AccountsConnectSubtitle => {
-            "Use suas próprias credenciais Desktop do Google Cloud. Login direto via Google OAuth 2.0 + PKCE (S256) com callback local em 127.0.0.1 e sem servidores intermediários."
+            "Cole as credenciais do seu app para computador do Google Cloud. O login na conta Google será feito pelo navegador."
         }
-        TextKey::AccountsModePersonal => "Modo Pessoal / Testing",
-        TextKey::AccountsModeByoc => "BYOC (Projeto próprio)",
+        TextKey::AccountsModePersonal => "Meu projeto está em teste",
+        TextKey::AccountsModeByoc => "Credenciais próprias",
         TextKey::AccountsTestingCaveat => {
-            "Aviso do Modo Testing: o Google expira tokens de atualização após 7 dias em projetos External Testing. Entrar novamente preserva todos os arquivos locais."
+            "Em apps externos em teste, o Google pode pedir uma nova conexão após sete dias."
         }
-        TextKey::AccountsClientIdLabel => "Client ID OAuth Desktop",
-        TextKey::AccountsClientSecretLabel => {
-            "Client Secret OAuth (mascarado, salvo no Secret Service)"
-        }
-        TextKey::AccountsSignInButton => "Entrar com o navegador Google",
-        TextKey::AccountsSigningIn => "Aguardando autorização do navegador em 127.0.0.1...",
+        TextKey::AccountsClientIdLabel => "ID do cliente (Client ID)",
+        TextKey::AccountsClientSecretLabel => "Chave secreta (Client Secret)",
+        TextKey::AccountsSignInButton => "Continuar no navegador",
+        TextKey::AccountsSigningIn => "Conclua o login no navegador…",
         TextKey::AccountsRemoveButton => "Desconectar / Remover",
         TextKey::AccountsConfirmRemove => "Confirmar remoção",
         TextKey::AccountsCancelButton => "Cancelar",
@@ -744,9 +848,9 @@ const fn translate_pt_br(key: TextKey) -> &'static str {
         TextKey::AccountsStatusReauthRequired => "Reautenticação necessária",
         TextKey::AccountsStatusSignedOut => "Desconectado",
         TextKey::AccountsNoTokensNotice => {
-            "Tokens são guardados exclusivamente no Secret Service Linux (oo7) e nunca em texto plano no disco ou trafegados de volta no D-Bus."
+            "Digite sua senha do Google apenas no navegador. O Linux guarda as credenciais no chaveiro."
         }
-        TextKey::QuotaCardTitle => "Cota de armazenamento na nuvem",
+        TextKey::QuotaCardTitle => "Armazenamento na nuvem",
         TextKey::QuotaUnlimited => "Plano sem limite fixo",
         TextKey::QuotaNoAccount => {
             "Vincule uma conta Google para visualizar a cota de armazenamento."
