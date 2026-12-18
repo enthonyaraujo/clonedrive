@@ -77,6 +77,7 @@ pub(crate) struct DesktopApp {
     paths: Option<AppPaths>,
     config: AppConfig,
     active_view: NavView,
+    settings_page: usize,
     bridge: DbusBridge,
     applied_theme: Option<ResolvedTheme>,
     palette: Palette,
@@ -105,6 +106,19 @@ impl DesktopApp {
         audit_mode: AuditMode,
         backend_label: String,
     ) -> Self {
+        // Use the local desktop font when available, keeping egui's glyph fallbacks.
+        if let Ok(bytes) = std::fs::read("/usr/share/fonts/google-noto-vf/NotoSans[wght].ttf") {
+            let mut fonts = egui::FontDefinitions::default();
+            fonts
+                .font_data
+                .insert("Noto Sans".into(), egui::FontData::from_owned(bytes).into());
+            fonts
+                .families
+                .entry(egui::FontFamily::Proportional)
+                .or_default()
+                .insert(0, "Noto Sans".into());
+            cc.egui_ctx.set_fonts(fonts);
+        }
         let paths = AppPaths::resolve().ok();
         let mut config = paths
             .as_ref()
@@ -153,6 +167,7 @@ impl DesktopApp {
             paths,
             config,
             active_view,
+            settings_page: 0,
             bridge,
             applied_theme: Some(resolved),
             palette,
@@ -209,6 +224,9 @@ impl DesktopApp {
                 ];
                 for (key, view) in mappings {
                     if i.key_pressed(key) {
+                        if view == NavView::Settings {
+                            self.settings_page = usize::from(key != Key::Num9);
+                        }
                         target_view = Some(view);
                         break;
                     }
@@ -338,29 +356,32 @@ impl DesktopApp {
             });
     }
 
-    fn render_sidebar(&mut self, ui: &mut Ui, connected: bool, paused: bool) {
+    fn render_sidebar(&mut self, ui: &mut Ui, compact: bool) {
         let lang = self.config.language;
         let palette = self.palette;
         ui.spacing_mut().item_spacing.y = 4.0;
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.add_space(6.0);
-            paint_icon(ui, IconKind::BrandMark, 30.0, palette.accent);
+            ui.add_space(if compact { 4.0 } else { 10.0 });
+            paint_icon(ui, IconKind::BrandMark, 34.0, palette.accent);
+            if compact {
+                return;
+            }
             ui.label(
                 RichText::new(t(lang, TextKey::AppTitle))
-                    .size(19.0)
+                    .size(20.0)
                     .strong(),
             );
         });
         ui.add_space(16.0);
         for view in NavView::ALL {
-            if view == NavView::Sync {
+            if matches!(view, NavView::Sync | NavView::MyFiles) {
                 ui.separator();
             }
             let selected = self.active_view == view;
             let label = t(lang, view.label_key());
             let (rect, response) = ui
-                .allocate_exact_size(egui::vec2(ui.available_width(), 40.0), egui::Sense::click());
+                .allocate_exact_size(egui::vec2(ui.available_width(), 44.0), egui::Sense::click());
             response.widget_info(|| {
                 egui::WidgetInfo::selected(egui::Role::Button, true, selected, label)
             });
@@ -372,7 +393,7 @@ impl DesktopApp {
             if selected || response.hovered() || response.has_focus() {
                 ui.painter().rect_filled(
                     rect,
-                    20,
+                    22,
                     if selected {
                         palette.accent_tint
                     } else {
@@ -384,35 +405,27 @@ impl DesktopApp {
                 ui.painter(),
                 view.icon(),
                 egui::Rect::from_center_size(
-                    rect.left_center() + egui::vec2(23.0, 0.0),
+                    rect.left_center()
+                        + egui::vec2(if compact { rect.width() * 0.5 } else { 24.0 }, 0.0),
                     egui::Vec2::splat(21.0),
                 ),
                 color,
             );
-            ui.painter().text(
-                rect.left_center() + egui::vec2(46.0, 0.0),
-                egui::Align2::LEFT_CENTER,
-                label,
-                egui::FontId::proportional(14.5),
-                color,
-            );
+            if compact {
+                response.clone().on_hover_text(label);
+            } else {
+                ui.painter().text(
+                    rect.left_center() + egui::vec2(46.0, 0.0),
+                    egui::Align2::LEFT_CENTER,
+                    label,
+                    egui::FontId::proportional(14.5),
+                    color,
+                );
+            }
             if response.clicked() {
                 self.active_view = view;
             }
         }
-
-        ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-            ui.add_space(Spacing::SM);
-            if connected {
-                if paused {
-                    status_badge(ui, t(lang, TextKey::DaemonPaused), palette.paused);
-                } else {
-                    status_badge(ui, t(lang, TextKey::DaemonConnected), palette.synced);
-                }
-            } else {
-                status_badge(ui, t(lang, TextKey::DaemonDisconnected), palette.error);
-            }
-        });
     }
 
     fn render_overview(&mut self, ui: &mut Ui, snapshot: &crate::dbus_bridge::DaemonSnapshot) {
@@ -430,23 +443,41 @@ impl DesktopApp {
                     &mut self.files_view,
                 );
             };
-            if ui.available_width() >= 760.0 {
-                ui.columns(2, |columns| {
-                    render_quota(&mut columns[0]);
-                    Self::render_folders_card(
-                        &mut self.active_view,
-                        &mut columns[1],
-                        snapshot,
-                        lang,
-                        palette,
-                    );
+            let roomy = ui.available_width() >= 760.0;
+            Frame::new()
+                .fill(palette.bg_surface_elevated)
+                .corner_radius(20)
+                .inner_margin(if roomy { 22 } else { 16 })
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    if roomy {
+                        ui.spacing_mut().item_spacing.x = 24.0;
+                        ui.columns(2, |cols| {
+                            for col in cols.iter_mut() {
+                                col.spacing_mut().item_spacing.x = 8.0;
+                            }
+                            Self::render_folders_card(
+                                &mut self.active_view,
+                                &mut cols[0],
+                                snapshot,
+                                lang,
+                                palette,
+                            );
+                            render_quota(&mut cols[1]);
+                        });
+                    } else {
+                        Self::render_folders_card(
+                            &mut self.active_view,
+                            ui,
+                            snapshot,
+                            lang,
+                            palette,
+                        );
+                        ui.separator();
+                        render_quota(ui);
+                    }
                 });
-            } else {
-                render_quota(ui);
-                ui.add_space(Spacing::LG);
-                Self::render_folders_card(&mut self.active_view, ui, snapshot, lang, palette);
-            }
-            ui.add_space(Spacing::LG);
+            ui.add_space(Spacing::XL);
         }
         render_transfers_view(
             ui,
@@ -466,30 +497,56 @@ impl DesktopApp {
         palette: Palette,
     ) {
         let sync = &snapshot.sync_status;
-        surface_card(ui, palette, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(RichText::new(t(lang, TextKey::NavSync)).size(16.0).strong());
-            let info = if sync.roots.is_empty() {
-                t(lang, TextKey::SyncEmptyRoots).to_owned()
-            } else {
-                format!(
-                    "{}: {}  ·  {}: {}",
-                    t(lang, TextKey::SyncFoldersCount),
-                    sync.roots.len(),
-                    t(lang, TextKey::SyncConflictsTitle),
-                    sync.unresolved_conflicts
-                )
-            };
-            ui.label(RichText::new(info).color(palette.text_secondary));
-            ui.add_space(Spacing::SM);
-            let key = if sync.roots.is_empty() {
-                TextKey::SyncChooseFolders
-            } else {
-                TextKey::SyncManageFolders
-            };
-            if ui.button(t(lang, key)).clicked() {
-                *active_view = NavView::Sync;
+        let needs_review = sync.pending_mass_deletions > 0 || sync.unresolved_conflicts > 0;
+        let title = if needs_review {
+            TextKey::SyncAttention
+        } else if sync.roots.is_empty() {
+            TextKey::NavSync
+        } else if sync.roots_paused == sync.roots_total {
+            TextKey::BadgePaused
+        } else {
+            TextKey::SyncAutomatic
+        };
+        ui.horizontal(|ui| {
+            if ui.available_width() >= 336.0 {
+                crate::welcome::folder_art(
+                    ui,
+                    palette,
+                    (ui.available_width() * 0.27).min(158.0),
+                    false,
+                );
             }
+            ui.vertical(|ui| {
+                ui.label(RichText::new(t(lang, title)).size(18.0).strong().color(
+                    if needs_review {
+                        palette.conflict.fg
+                    } else {
+                        palette.text_primary
+                    },
+                ));
+                let info = if sync.roots.is_empty() {
+                    t(lang, TextKey::SyncEmptyRoots).to_owned()
+                } else {
+                    format!(
+                        "{}: {}  ·  {}: {}",
+                        t(lang, TextKey::SyncFoldersCount),
+                        sync.roots.len(),
+                        t(lang, TextKey::SyncConflictsTitle),
+                        sync.unresolved_conflicts
+                    )
+                };
+                ui.label(RichText::new(info).size(13.0).color(palette.text_secondary));
+                let key = if sync.roots.is_empty() {
+                    TextKey::SyncChooseFolders
+                } else {
+                    TextKey::SyncManageFolders
+                };
+                ui.horizontal(|ui| {
+                    if crate::components::primary(ui, palette, t(lang, key)).clicked() {
+                        *active_view = NavView::Sync;
+                    }
+                });
+            });
         });
     }
 
@@ -503,316 +560,350 @@ impl DesktopApp {
         let lang = self.config.language;
         let palette = self.palette;
 
-        surface_card(ui, palette, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(
-                RichText::new(t(lang, TextKey::SettingsAppearance))
-                    .size(15.5)
-                    .strong()
-                    .color(palette.text_primary),
-            );
-            ui.add_space(Spacing::SM);
-            ui.horizontal(|ui| {
-                let mut changed = false;
-                changed |= ui
-                    .selectable_value(
-                        &mut self.config.theme,
-                        ThemePreference::Auto,
-                        t(lang, TextKey::ThemeAuto),
+        if !matches!(self.audit_mode, AuditMode::ScrollStress { .. }) {
+            ui.horizontal_wrapped(|ui| {
+                for (index, key) in [
+                    TextKey::NavAccounts,
+                    TextKey::SettingsAppearance,
+                    TextKey::LocalStorage,
+                    TextKey::LinuxTab,
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    if crate::components::tab(
+                        ui,
+                        palette,
+                        self.settings_page == index,
+                        t(lang, key),
                     )
-                    .changed();
-                changed |= ui
-                    .selectable_value(
-                        &mut self.config.theme,
-                        ThemePreference::Light,
-                        t(lang, TextKey::ThemeLight),
-                    )
-                    .changed();
-                changed |= ui
-                    .selectable_value(
-                        &mut self.config.theme,
-                        ThemePreference::Dark,
-                        t(lang, TextKey::ThemeDark),
-                    )
-                    .changed();
-                if changed {
-                    self.persist_config();
+                    .clicked()
+                    {
+                        self.settings_page = index;
+                    }
+                }
+            });
+            ui.separator();
+            ui.add_space(Spacing::MD);
+            if self.settings_page == 0 {
+                render_accounts_view(
+                    ui,
+                    palette,
+                    lang,
+                    snapshot,
+                    &self.bridge,
+                    &mut self.accounts_view,
+                );
+                return;
+            }
+        }
+        if self.settings_page == 1 {
+            surface_card(ui, palette, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    RichText::new(t(lang, TextKey::ThemeTitle))
+                        .size(18.0)
+                        .strong()
+                        .color(palette.text_primary),
+                );
+                ui.add_space(Spacing::SM);
+                ui.horizontal_wrapped(|ui| {
+                    let mut changed = false;
+                    changed |= ui
+                        .selectable_value(
+                            &mut self.config.theme,
+                            ThemePreference::Auto,
+                            t(lang, TextKey::ThemeAuto),
+                        )
+                        .changed();
+                    changed |= ui
+                        .selectable_value(
+                            &mut self.config.theme,
+                            ThemePreference::Light,
+                            t(lang, TextKey::ThemeLight),
+                        )
+                        .changed();
+                    changed |= ui
+                        .selectable_value(
+                            &mut self.config.theme,
+                            ThemePreference::Dark,
+                            t(lang, TextKey::ThemeDark),
+                        )
+                        .changed();
+                    if changed {
+                        self.persist_config();
+                    }
+                });
+
+                ui.add_space(Spacing::LG);
+
+                ui.label(
+                    RichText::new(t(lang, TextKey::SettingsLanguage))
+                        .size(18.0)
+                        .strong()
+                        .color(palette.text_primary),
+                );
+                ui.add_space(Spacing::SM);
+                ui.horizontal_wrapped(|ui| {
+                    let mut changed = false;
+                    changed |= ui
+                        .selectable_value(
+                            &mut self.config.language,
+                            Language::En,
+                            Language::En.display_name(),
+                        )
+                        .changed();
+                    changed |= ui
+                        .selectable_value(
+                            &mut self.config.language,
+                            Language::PtBr,
+                            Language::PtBr.display_name(),
+                        )
+                        .changed();
+                    if changed {
+                        self.persist_config();
+                    }
+                });
+
+                if let Some(ref err) = self.config_save_error {
+                    ui.add_space(Spacing::SM);
+                    ui.label(RichText::new(err).color(palette.error.fg));
+                }
+            });
+
+            ui.add_space(Spacing::LG);
+        }
+        if self.settings_page == 2 {
+            // Stage 06 Bounded Local Cache & Offline Pinning Card (`VFS-05`, `VFS-06`)
+            surface_card(ui, palette, |ui| {
+                ui.set_width(ui.available_width());
+                let usage = &snapshot.cache_usage;
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(t(lang, TextKey::CacheUsageTitle))
+                            .size(18.0)
+                            .strong()
+                            .color(palette.text_primary),
+                    );
+                    if usage.pinned_count > 0 {
+                        status_badge(
+                            ui,
+                            &format!(
+                                "{} {}",
+                                usage.pinned_count,
+                                t(lang, TextKey::BadgeOfflinePinned)
+                            ),
+                            palette.offline_pinned,
+                        );
+                    }
+                });
+                ui.add_space(Spacing::SM);
+
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {} MiB / {} MiB  |  {}: {} MiB  |  {}: {} MiB",
+                        t(lang, TextKey::CacheMaxCapLabel),
+                        usage.unpinned_bytes / (1024 * 1024),
+                        usage.max_cache_bytes / (1024 * 1024),
+                        t(lang, TextKey::CachePinnedUsageLabel),
+                        usage.pinned_bytes / (1024 * 1024),
+                        t(lang, TextKey::CacheFreeDiskLabel),
+                        usage.available_disk_bytes / (1024 * 1024),
+                    ))
+                    .size(12.5)
+                    .color(palette.text_secondary),
+                );
+                ui.add_space(Spacing::SM);
+
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .button(t(lang, TextKey::OfflineRefreshPinnedButton))
+                        .clicked()
+                    {
+                        self.bridge.send(DaemonCommand::RefreshPinned {
+                            account_id: String::new(),
+                        });
+                    }
+                    if ui.button(t(lang, TextKey::CacheEvictNowButton)).clicked() {
+                        self.bridge.send(DaemonCommand::EvictCacheNow {
+                            account_id: String::new(),
+                        });
+                    }
+                    if ui.button(t(lang, TextKey::ActionRefresh)).clicked() {
+                        self.bridge.send(DaemonCommand::LoadOfflineState);
+                    }
+                });
+
+                if let Some(ref fb) = snapshot.offline_feedback {
+                    ui.add_space(Spacing::XS);
+                    match fb {
+                        Ok(msg) => {
+                            ui.label(RichText::new(msg).size(12.0).color(palette.synced.fg));
+                        }
+                        Err(err) => {
+                            ui.label(RichText::new(err).size(12.0).color(palette.error.fg));
+                        }
+                    }
+                }
+
+                ui.add_space(Spacing::MD);
+                ui.label(
+                    RichText::new(t(lang, TextKey::OfflinePinnedListTitle))
+                        .size(13.5)
+                        .strong()
+                        .color(palette.text_primary),
+                );
+                ui.add_space(Spacing::XS);
+                if snapshot.pinned_items.is_empty() {
+                    ui.label(
+                        RichText::new(t(lang, TextKey::OfflineEmptyHint))
+                            .size(12.5)
+                            .color(palette.text_secondary),
+                    );
+                } else {
+                    for pinned in &snapshot.pinned_items {
+                        ui.horizontal_wrapped(|ui| {
+                            let badge_colors = if pinned.hydrated {
+                                palette.offline_pinned
+                            } else {
+                                palette.syncing
+                            };
+                            let badge_text = if pinned.hydrated {
+                                t(lang, TextKey::BadgeOfflinePinned)
+                            } else {
+                                t(lang, TextKey::BadgeSyncing)
+                            };
+                            status_badge(ui, badge_text, badge_colors);
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} ({} KiB)",
+                                    pinned.name,
+                                    pinned.size_bytes.div_ceil(1024)
+                                ))
+                                .size(12.5)
+                                .color(palette.text_primary),
+                            );
+                            if ui.button(t(lang, TextKey::FilesUnpinOffline)).clicked() {
+                                self.bridge.send(DaemonCommand::SetOfflinePin {
+                                    account_id: pinned.account_id.clone(),
+                                    file_id: pinned.file_id.clone(),
+                                    pinned: false,
+                                });
+                            }
+                        });
+                    }
                 }
             });
 
             ui.add_space(Spacing::LG);
 
-            ui.label(
-                RichText::new(t(lang, TextKey::SettingsLanguage))
-                    .size(15.5)
-                    .strong()
-                    .color(palette.text_primary),
-            );
-            ui.add_space(Spacing::SM);
-            ui.horizontal(|ui| {
-                let mut changed = false;
-                changed |= ui
-                    .selectable_value(
-                        &mut self.config.language,
-                        Language::En,
-                        Language::En.display_name(),
+            // Stage 07 Virtual Drive (FUSE3) Mount Controls Card (`VFS-01`)
+            surface_card(ui, palette, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    RichText::new(t(lang, TextKey::FuseSectionTitle))
+                        .size(18.0)
+                        .strong()
+                        .color(palette.text_primary),
+                );
+                ui.add_space(Spacing::SM);
+
+                if snapshot.fuse_mounts.is_empty() {
+                    ui.label(
+                        RichText::new(t(lang, TextKey::FilesNoAccountHint))
+                            .size(12.5)
+                            .color(palette.text_secondary),
+                    );
+                } else {
+                    for m in &snapshot.fuse_mounts {
+                        ui.horizontal_wrapped(|ui| {
+                            let (badge_txt, badge_colors) = if m.mounted {
+                                (t(lang, TextKey::FuseMountedBadge), palette.synced)
+                            } else {
+                                (t(lang, TextKey::FuseUnmountedBadge), palette.paused)
+                            };
+                            status_badge(ui, badge_txt, badge_colors);
+                            ui.label(
+                                RichText::new(format!("{} ({})", m.mountpoint, m.mode))
+                                    .monospace()
+                                    .size(12.0)
+                                    .color(palette.text_primary),
+                            );
+                            if m.mounted {
+                                if ui.button(t(lang, TextKey::FuseUnmountButton)).clicked() {
+                                    self.bridge.send(DaemonCommand::UnmountFuse {
+                                        account_id: m.account_id.clone(),
+                                    });
+                                }
+                            } else if ui.button(t(lang, TextKey::FuseMountButton)).clicked() {
+                                self.bridge.send(DaemonCommand::MountFuse {
+                                    account_id: m.account_id.clone(),
+                                    mountpoint: m.mountpoint.clone(),
+                                    read_only: true,
+                                });
+                            }
+                        });
+                    }
+                }
+
+                if let Some(ref fb) = snapshot.fuse_feedback {
+                    ui.add_space(Spacing::XS);
+                    match fb {
+                        Ok(msg) => {
+                            ui.label(RichText::new(msg).size(12.0).color(palette.synced.fg));
+                        }
+                        Err(err) => {
+                            ui.label(RichText::new(err).size(12.0).color(palette.error.fg));
+                        }
+                    }
+                }
+            });
+
+            ui.add_space(Spacing::LG);
+        }
+        if self.settings_page == 3 {
+            // Stage 08 Native Linux Desktop Integration Card (`LNX-02`, `LNX-04`, `LNX-05`)
+            surface_card(ui, palette, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    RichText::new(t(lang, TextKey::DesktopSectionTitle))
+                        .size(18.0)
+                        .strong()
+                        .color(palette.text_primary),
+                );
+                ui.add_space(Spacing::SM);
+
+                let mut desktop_changed = false;
+                let autostart_resp = ui.checkbox(
+                    &mut self.config.desktop.autostart_enabled,
+                    t(lang, TextKey::DesktopAutostartToggle),
+                );
+                if autostart_resp.changed() {
+                    desktop_changed = true;
+                    let mgr = clonedrive_core::AutostartManager::resolve_default();
+                    if let Err(err) = mgr.set_enabled(self.config.desktop.autostart_enabled) {
+                        self.config_save_error = Some(format!("Autostart error: {err}"));
+                    }
+                }
+                desktop_changed |= ui
+                    .checkbox(
+                        &mut self.config.desktop.notifications_enabled,
+                        t(lang, TextKey::DesktopNotificationsToggle),
                     )
                     .changed();
-                changed |= ui
-                    .selectable_value(
-                        &mut self.config.language,
-                        Language::PtBr,
-                        Language::PtBr.display_name(),
+                desktop_changed |= ui
+                    .checkbox(
+                        &mut self.config.desktop.tray_enabled,
+                        t(lang, TextKey::DesktopTrayToggle),
                     )
                     .changed();
-                if changed {
+                if desktop_changed {
                     self.persist_config();
                 }
             });
 
-            if let Some(ref err) = self.config_save_error {
-                ui.add_space(Spacing::SM);
-                ui.label(RichText::new(err).color(palette.error.fg));
-            }
-        });
-
-        ui.add_space(Spacing::LG);
-
-        // Stage 06 Bounded Local Cache & Offline Pinning Card (`VFS-05`, `VFS-06`)
-        surface_card(ui, palette, |ui| {
-            ui.set_width(ui.available_width());
-            let usage = &snapshot.cache_usage;
-            ui.horizontal_wrapped(|ui| {
-                ui.label(
-                    RichText::new(t(lang, TextKey::CacheUsageTitle))
-                        .size(15.5)
-                        .strong()
-                        .color(palette.text_primary),
-                );
-                if usage.pinned_count > 0 {
-                    status_badge(
-                        ui,
-                        &format!(
-                            "{} {}",
-                            usage.pinned_count,
-                            t(lang, TextKey::BadgeOfflinePinned)
-                        ),
-                        palette.offline_pinned,
-                    );
-                }
-            });
-            ui.add_space(Spacing::SM);
-
-            ui.label(
-                RichText::new(format!(
-                    "{}: {} MiB / {} MiB  |  {}: {} MiB  |  {}: {} MiB",
-                    t(lang, TextKey::CacheMaxCapLabel),
-                    usage.unpinned_bytes / (1024 * 1024),
-                    usage.max_cache_bytes / (1024 * 1024),
-                    t(lang, TextKey::CachePinnedUsageLabel),
-                    usage.pinned_bytes / (1024 * 1024),
-                    t(lang, TextKey::CacheFreeDiskLabel),
-                    usage.available_disk_bytes / (1024 * 1024),
-                ))
-                .size(12.5)
-                .color(palette.text_secondary),
-            );
-            ui.add_space(Spacing::SM);
-
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .button(t(lang, TextKey::OfflineRefreshPinnedButton))
-                    .clicked()
-                {
-                    self.bridge.send(DaemonCommand::RefreshPinned {
-                        account_id: String::new(),
-                    });
-                }
-                if ui.button(t(lang, TextKey::CacheEvictNowButton)).clicked() {
-                    self.bridge.send(DaemonCommand::EvictCacheNow {
-                        account_id: String::new(),
-                    });
-                }
-                if ui.button(t(lang, TextKey::ActionRefresh)).clicked() {
-                    self.bridge.send(DaemonCommand::LoadOfflineState);
-                }
-            });
-
-            if let Some(ref fb) = snapshot.offline_feedback {
-                ui.add_space(Spacing::XS);
-                match fb {
-                    Ok(msg) => {
-                        ui.label(RichText::new(msg).size(12.0).color(palette.synced.fg));
-                    }
-                    Err(err) => {
-                        ui.label(RichText::new(err).size(12.0).color(palette.error.fg));
-                    }
-                }
-            }
-
-            ui.add_space(Spacing::MD);
-            ui.label(
-                RichText::new(t(lang, TextKey::OfflinePinnedListTitle))
-                    .size(13.5)
-                    .strong()
-                    .color(palette.text_primary),
-            );
-            ui.add_space(Spacing::XS);
-            if snapshot.pinned_items.is_empty() {
-                ui.label(
-                    RichText::new(t(lang, TextKey::OfflineEmptyHint))
-                        .size(12.5)
-                        .color(palette.text_secondary),
-                );
-            } else {
-                for pinned in &snapshot.pinned_items {
-                    ui.horizontal_wrapped(|ui| {
-                        let badge_colors = if pinned.hydrated {
-                            palette.offline_pinned
-                        } else {
-                            palette.syncing
-                        };
-                        let badge_text = if pinned.hydrated {
-                            t(lang, TextKey::BadgeOfflinePinned)
-                        } else {
-                            t(lang, TextKey::BadgeSyncing)
-                        };
-                        status_badge(ui, badge_text, badge_colors);
-                        ui.label(
-                            RichText::new(format!(
-                                "{} ({} KiB)",
-                                pinned.name,
-                                pinned.size_bytes.div_ceil(1024)
-                            ))
-                            .size(12.5)
-                            .color(palette.text_primary),
-                        );
-                        if ui
-                            .small_button(t(lang, TextKey::FilesUnpinOffline))
-                            .clicked()
-                        {
-                            self.bridge.send(DaemonCommand::SetOfflinePin {
-                                account_id: pinned.account_id.clone(),
-                                file_id: pinned.file_id.clone(),
-                                pinned: false,
-                            });
-                        }
-                    });
-                }
-            }
-        });
-
-        ui.add_space(Spacing::LG);
-
-        // Stage 07 Virtual Drive (FUSE3) Mount Controls Card (`VFS-01`)
-        surface_card(ui, palette, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(
-                RichText::new(t(lang, TextKey::FuseSectionTitle))
-                    .size(15.5)
-                    .strong()
-                    .color(palette.text_primary),
-            );
-            ui.add_space(Spacing::SM);
-
-            if snapshot.fuse_mounts.is_empty() {
-                ui.label(
-                    RichText::new(t(lang, TextKey::FilesNoAccountHint))
-                        .size(12.5)
-                        .color(palette.text_secondary),
-                );
-            } else {
-                for m in &snapshot.fuse_mounts {
-                    ui.horizontal_wrapped(|ui| {
-                        let (badge_txt, badge_colors) = if m.mounted {
-                            (t(lang, TextKey::FuseMountedBadge), palette.synced)
-                        } else {
-                            (t(lang, TextKey::FuseUnmountedBadge), palette.paused)
-                        };
-                        status_badge(ui, badge_txt, badge_colors);
-                        ui.label(
-                            RichText::new(format!("{} ({})", m.mountpoint, m.mode))
-                                .monospace()
-                                .size(12.0)
-                                .color(palette.text_primary),
-                        );
-                        if m.mounted {
-                            if ui
-                                .small_button(t(lang, TextKey::FuseUnmountButton))
-                                .clicked()
-                            {
-                                self.bridge.send(DaemonCommand::UnmountFuse {
-                                    account_id: m.account_id.clone(),
-                                });
-                            }
-                        } else if ui.small_button(t(lang, TextKey::FuseMountButton)).clicked() {
-                            self.bridge.send(DaemonCommand::MountFuse {
-                                account_id: m.account_id.clone(),
-                                mountpoint: m.mountpoint.clone(),
-                                read_only: true,
-                            });
-                        }
-                    });
-                }
-            }
-
-            if let Some(ref fb) = snapshot.fuse_feedback {
-                ui.add_space(Spacing::XS);
-                match fb {
-                    Ok(msg) => {
-                        ui.label(RichText::new(msg).size(12.0).color(palette.synced.fg));
-                    }
-                    Err(err) => {
-                        ui.label(RichText::new(err).size(12.0).color(palette.error.fg));
-                    }
-                }
-            }
-        });
-
-        ui.add_space(Spacing::LG);
-
-        // Stage 08 Native Linux Desktop Integration Card (`LNX-02`, `LNX-04`, `LNX-05`)
-        surface_card(ui, palette, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(
-                RichText::new(t(lang, TextKey::DesktopSectionTitle))
-                    .size(15.5)
-                    .strong()
-                    .color(palette.text_primary),
-            );
-            ui.add_space(Spacing::SM);
-
-            let mut desktop_changed = false;
-            let autostart_resp = ui.checkbox(
-                &mut self.config.desktop.autostart_enabled,
-                t(lang, TextKey::DesktopAutostartToggle),
-            );
-            if autostart_resp.changed() {
-                desktop_changed = true;
-                let mgr = clonedrive_core::AutostartManager::resolve_default();
-                if let Err(err) = mgr.set_enabled(self.config.desktop.autostart_enabled) {
-                    self.config_save_error = Some(format!("Autostart error: {err}"));
-                }
-            }
-            desktop_changed |= ui
-                .checkbox(
-                    &mut self.config.desktop.notifications_enabled,
-                    t(lang, TextKey::DesktopNotificationsToggle),
-                )
-                .changed();
-            desktop_changed |= ui
-                .checkbox(
-                    &mut self.config.desktop.tray_enabled,
-                    t(lang, TextKey::DesktopTrayToggle),
-                )
-                .changed();
-            if desktop_changed {
-                self.persist_config();
-            }
-        });
-
-        ui.add_space(Spacing::LG);
-
+            ui.add_space(Spacing::LG);
+        }
         if matches!(self.audit_mode, AuditMode::ScrollStress { .. }) {
             design_system_gallery(ui, palette, self.config.language, scroll_offset);
         }
@@ -880,6 +971,95 @@ impl DesktopApp {
             ctx.request_repaint();
         }
         (!is_transfers).then_some((self.scroll_stress_frame as f32) * 18.0)
+    }
+
+    fn render_workspace(
+        &mut self,
+        ui: &mut Ui,
+        snapshot: &crate::dbus_bridge::DaemonSnapshot,
+        scroll_offset: Option<f32>,
+    ) {
+        let palette = self.palette;
+        let lang = self.config.language;
+        let connected = snapshot.connected;
+        let paused = snapshot.sync_status.roots_total > 0
+            && snapshot.sync_status.roots_total == snapshot.sync_status.roots_paused;
+
+        let compact = ui.available_width() < 930.0;
+        let narrow = ui.available_width() < 680.0;
+        let padding = if narrow {
+            14
+        } else if ui.available_width() > 1350.0 {
+            32
+        } else {
+            22
+        };
+        egui::Panel::left("nav_sidebar")
+            .resizable(false)
+            .exact_size(if compact {
+                68.0
+            } else {
+                Spacing::SIDEBAR_WIDTH
+            })
+            .frame(
+                Frame::new()
+                    .fill(palette.bg_sidebar)
+                    .inner_margin(Margin::symmetric(if compact { 10 } else { 12 }, 14)),
+            )
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("destinations")
+                    .show(ui, |ui| self.render_sidebar(ui, compact));
+            });
+        egui::CentralPanel::default()
+            .frame(Frame::new().fill(palette.bg_canvas).inner_margin(Margin {
+                left: 0,
+                right: 12,
+                top: 12,
+                bottom: 12,
+            }))
+            .show(ui, |ui| {
+                Frame::new()
+                    .fill(palette.bg_surface)
+                    .corner_radius(22)
+                    .inner_margin(padding)
+                    .show(ui, |ui| {
+                        ui.set_min_size(ui.available_size());
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                RichText::new(t(lang, self.active_view.label_key()))
+                                    .size(if narrow { 22.0 } else { 26.0 })
+                                    .color(palette.text_primary),
+                            );
+                            let (key, tone) = if !connected {
+                                (TextKey::DaemonDisconnected, palette.error)
+                            } else if paused {
+                                (TextKey::DaemonPaused, palette.paused)
+                            } else {
+                                (TextKey::DaemonConnected, palette.synced)
+                            };
+                            if ui.available_width() > 148.0 {
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| status_badge(ui, t(lang, key), tone),
+                                );
+                            } else {
+                                status_badge(ui, t(lang, key), tone);
+                            }
+                        });
+                        ui.add_space(if narrow { 8.0 } else { 14.0 });
+                        egui::ScrollArea::vertical()
+                            .id_salt((
+                                self.active_view as u8,
+                                (self.active_view == NavView::Settings)
+                                    .then_some(self.settings_page),
+                            ))
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                self.render_active_view(ui, snapshot, scroll_offset);
+                            });
+                    });
+            });
     }
 
     fn render_active_view(
@@ -954,17 +1134,6 @@ impl DesktopApp {
                 );
             }
             NavView::Settings => {
-                if !matches!(self.audit_mode, AuditMode::ScrollStress { .. }) {
-                    render_accounts_view(
-                        ui,
-                        palette,
-                        lang,
-                        snapshot,
-                        &self.bridge,
-                        &mut self.accounts_view,
-                    );
-                    ui.add_space(Spacing::LG);
-                }
                 self.render_settings(ui, snapshot, scroll_offset);
             }
         }
@@ -1005,16 +1174,14 @@ impl eframe::App for DesktopApp {
         if self.applied_theme != Some(resolved) {
             self.palette = apply_theme(&ctx, resolved);
             self.applied_theme = Some(resolved);
+            // The root Ui was created before the portal or manual theme change.
+            ui.set_style(ctx.global_style());
         }
 
         let scroll_offset = self.advance_scroll_stress(&ctx);
         let palette = self.palette;
         let lang = self.config.language;
-        let connected = snapshot.connected;
-        let paused = snapshot.sync_status.roots_total > 0
-            && snapshot.sync_status.roots_total == snapshot.sync_status.roots_paused;
-
-        if (!connected || snapshot.accounts.is_empty())
+        if (!snapshot.connected || snapshot.accounts.is_empty())
             && snapshot.sync_status.mass_delete_gates.is_empty()
             && matches!(self.audit_mode, AuditMode::None | AuditMode::Idle { .. })
         {
@@ -1027,40 +1194,7 @@ impl eframe::App for DesktopApp {
             return;
         }
         self.handle_keyboard_shortcuts(&ctx);
-        egui::Panel::left("nav_sidebar")
-            .resizable(false)
-            .exact_size(Spacing::SIDEBAR_WIDTH)
-            .frame(
-                Frame::new()
-                    .fill(palette.bg_sidebar)
-                    .stroke(Stroke::new(1.0, palette.border_subtle))
-                    .inner_margin(Margin::same(Spacing::MD as i8)),
-            )
-            .show(ui, |ui| {
-                self.render_sidebar(ui, connected, paused);
-            });
-
-        egui::CentralPanel::default()
-            .frame(
-                Frame::new()
-                    .fill(palette.bg_canvas)
-                    .inner_margin(Margin::same(Spacing::XL as i8)),
-            )
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt(self.active_view as u8)
-                    .show(ui, |ui| {
-                        ui.label(
-                            RichText::new(t(lang, self.active_view.label_key()))
-                                .size(30.0)
-                                .strong()
-                                .color(palette.text_primary),
-                        );
-                        ui.add_space(Spacing::LG);
-                        self.render_active_view(ui, &snapshot, scroll_offset);
-                    });
-            });
-
+        self.render_workspace(ui, &snapshot, scroll_offset);
         // Always surface blocking Mass-Deletion Safety Modal regardless of active view (`T-D01`).
         if self.active_view != NavView::Sync && !snapshot.sync_status.mass_delete_gates.is_empty() {
             render_mass_delete_modal(

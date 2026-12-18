@@ -34,15 +34,15 @@ impl Spacing {
     pub(crate) const MD: f32 = 12.0;
     pub(crate) const LG: f32 = 16.0;
     pub(crate) const XL: f32 = 24.0;
-    pub(crate) const SIDEBAR_WIDTH: f32 = 224.0;
-    pub(crate) const INTERACTIVE_MIN_HEIGHT: f32 = 34.0;
+    pub(crate) const SIDEBAR_WIDTH: f32 = 232.0;
+    pub(crate) const INTERACTIVE_MIN_HEIGHT: f32 = 38.0;
 }
 
 /// Corner radius tokens.
 pub(crate) struct Radius;
 
 impl Radius {
-    pub(crate) const SM: u8 = 9;
+    pub(crate) const SM: u8 = 12;
     pub(crate) const MD: u8 = 16;
     pub(crate) const PILL: u8 = 255;
 }
@@ -91,18 +91,18 @@ impl Palette {
     /// Crisp Nordic-slate Linux light palette.
     pub(crate) const fn light() -> Self {
         Self {
-            bg_canvas: Color32::from_rgb(0xF5, 0xF8, 0xFE),
-            bg_sidebar: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+            bg_canvas: Color32::from_rgb(0xF6, 0xF8, 0xFC),
+            bg_sidebar: Color32::from_rgb(0xF6, 0xF8, 0xFC),
             bg_surface: Color32::from_rgb(0xFF, 0xFF, 0xFF),
             bg_surface_elevated: Color32::from_rgb(0xF2, 0xF5, 0xF9),
             border_subtle: Color32::from_rgb(0xD8, 0xDE, 0xE9),
             border_strong: Color32::from_rgb(0xBC, 0xC6, 0xD6),
-            text_primary: Color32::from_rgb(0x18, 0x26, 0x3D),
+            text_primary: Color32::from_rgb(0x1F, 0x1F, 0x1F),
             text_secondary: Color32::from_rgb(0x4B, 0x55, 0x63),
             text_muted: Color32::from_rgb(0x5B, 0x67, 0x7A),
-            accent: Color32::from_rgb(0x14, 0x58, 0xCA),
+            accent: Color32::from_rgb(0x0B, 0x57, 0xD0),
             accent_hover: Color32::from_rgb(0x17, 0x4E, 0xB0),
-            accent_tint: Color32::from_rgb(0xDF, 0xEC, 0xFF),
+            accent_tint: Color32::from_rgb(0xC2, 0xE7, 0xFF),
             accent_on_fill: Color32::WHITE,
             synced: BadgeColors {
                 fg: Color32::from_rgb(0x15, 0x73, 0x47),
@@ -110,8 +110,8 @@ impl Palette {
                 border: Color32::from_rgb(0xB7, 0xE2, 0xC9),
             },
             syncing: BadgeColors {
-                fg: Color32::from_rgb(0x14, 0x58, 0xCA),
-                bg: Color32::from_rgb(0xDF, 0xEC, 0xFF),
+                fg: Color32::from_rgb(0x0B, 0x57, 0xD0),
+                bg: Color32::from_rgb(0xC2, 0xE7, 0xFF),
                 border: Color32::from_rgb(0xBF, 0xD7, 0xFB),
             },
             offline_pinned: BadgeColors {
@@ -140,18 +140,18 @@ impl Palette {
     /// Carbon-graphite native Linux dark palette.
     pub(crate) const fn dark() -> Self {
         Self {
-            bg_canvas: Color32::from_rgb(0x16, 0x17, 0x19),
-            bg_sidebar: Color32::from_rgb(0x13, 0x14, 0x16),
-            bg_surface: Color32::from_rgb(0x1E, 0x20, 0x23),
-            bg_surface_elevated: Color32::from_rgb(0x2A, 0x2D, 0x32),
-            border_subtle: Color32::from_rgb(0x3B, 0x40, 0x48),
+            bg_canvas: Color32::from_rgb(0x1B, 0x1B, 0x1F),
+            bg_sidebar: Color32::from_rgb(0x1B, 0x1B, 0x1F),
+            bg_surface: Color32::from_rgb(0x12, 0x13, 0x16),
+            bg_surface_elevated: Color32::from_rgb(0x24, 0x26, 0x2B),
+            border_subtle: Color32::from_rgb(0x33, 0x35, 0x3B),
             border_strong: Color32::from_rgb(0x3B, 0x45, 0x59),
             text_primary: Color32::from_rgb(0xED, 0xF1, 0xF7),
             text_secondary: Color32::from_rgb(0xB4, 0xBE, 0xCA),
             text_muted: Color32::from_rgb(0x8B, 0x97, 0xA8),
             accent: Color32::from_rgb(0xA8, 0xC7, 0xFA),
             accent_hover: Color32::from_rgb(0x7D, 0xB1, 0xFF),
-            accent_tint: Color32::from_rgb(0x20, 0x36, 0x57),
+            accent_tint: Color32::from_rgb(0x06, 0x46, 0x5D),
             accent_on_fill: Color32::from_rgb(0x0D, 0x14, 0x22),
             synced: BadgeColors {
                 fg: Color32::from_rgb(0x6E, 0xE7, 0xB7),
@@ -160,7 +160,7 @@ impl Palette {
             },
             syncing: BadgeColors {
                 fg: Color32::from_rgb(0x7D, 0xB1, 0xFF),
-                bg: Color32::from_rgb(0x20, 0x36, 0x57),
+                bg: Color32::from_rgb(0x06, 0x46, 0x5D),
                 border: Color32::from_rgb(0x2D, 0x4B, 0x7A),
             },
             offline_pinned: BadgeColors {
@@ -212,7 +212,7 @@ pub(crate) fn apply_theme(ctx: &Context, theme: ResolvedTheme) -> Palette {
 
     visuals.widgets.inactive.bg_fill = palette.bg_surface_elevated;
     visuals.widgets.inactive.weak_bg_fill = palette.bg_surface_elevated;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, palette.border_subtle);
+    visuals.widgets.inactive.bg_stroke = Stroke::NONE;
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, palette.text_primary);
     visuals.widgets.inactive.corner_radius = CornerRadius::same(Radius::SM);
 
@@ -238,6 +238,7 @@ pub(crate) fn apply_theme(ctx: &Context, theme: ResolvedTheme) -> Palette {
     };
 
     style.spacing.item_spacing = egui::vec2(Spacing::SM, Spacing::SM);
+    style.spacing.icon_width = 18.0;
     style.spacing.button_padding = egui::vec2(Spacing::MD, Spacing::SM);
     style.spacing.window_margin = Margin::same(Spacing::LG as i8);
     style.spacing.interact_size = egui::vec2(40.0, Spacing::INTERACTIVE_MIN_HEIGHT);
@@ -247,13 +248,13 @@ pub(crate) fn apply_theme(ctx: &Context, theme: ResolvedTheme) -> Palette {
         .insert(TextStyle::Heading, FontId::proportional(21.0));
     style
         .text_styles
-        .insert(TextStyle::Body, FontId::proportional(14.5));
+        .insert(TextStyle::Body, FontId::proportional(15.0));
     style
         .text_styles
-        .insert(TextStyle::Button, FontId::proportional(14.0));
+        .insert(TextStyle::Button, FontId::proportional(14.5));
     style
         .text_styles
-        .insert(TextStyle::Small, FontId::proportional(11.5));
+        .insert(TextStyle::Small, FontId::proportional(13.0));
     style
         .text_styles
         .insert(TextStyle::Monospace, FontId::monospace(12.5));

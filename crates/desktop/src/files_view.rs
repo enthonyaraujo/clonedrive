@@ -1,10 +1,10 @@
 use crate::components::{status_badge, surface_card};
 use crate::dbus_bridge::{DaemonCommand, DaemonSnapshot, DbusBridge};
-use crate::icons::{IconKind, paint_icon};
-use crate::theme::{Palette, Radius, Spacing};
+use crate::icons::{IconKind, paint_at};
+use crate::theme::{Palette, Spacing};
 use clonedrive_core::{Language, TextKey, t};
 use clonedrive_ipc::{DriveNodeDto, StorageQuotaDto};
-use egui::{CornerRadius, Frame, Key, Margin, Modifiers, RichText, Stroke, Ui};
+use egui::{Frame, Key, Modifiers, RichText, Stroke, Ui};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -236,15 +236,22 @@ pub(crate) fn render_quota_card(
         let result = snapshot.quota.as_ref().filter(|(id, _)| *id == account_id);
         let mut refresh = false;
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 26.0;
+            ui.spacing_mut().button_padding.y = 3.0;
             ui.label(
                 RichText::new(t(lang, TextKey::QuotaCardTitle))
-                    .size(16.0)
+                    .size(18.0)
                     .strong(),
             );
             refresh = ui
                 .add_enabled(
                     result.is_some(),
-                    egui::Button::new(t(lang, TextKey::ActionRefresh)),
+                    egui::Button::new(
+                        RichText::new(t(lang, TextKey::ActionRefresh))
+                            .size(13.0)
+                            .color(palette.accent),
+                    )
+                    .frame_when_inactive(false),
                 )
                 .clicked();
         });
@@ -260,7 +267,7 @@ pub(crate) fn render_quota_card(
             .iter()
             .find(|a| a.account_id == account_id)
         {
-            ui.label(RichText::new(&account.email).color(palette.text_secondary));
+            crate::components::single_line(ui, &account.email, 13.0, palette.text_secondary);
         }
         match result {
             Some((_, Some(quota))) => render_quota_bar(ui, palette, lang, quota),
@@ -295,15 +302,17 @@ fn render_quota_bar(ui: &mut Ui, palette: Palette, lang: Language, quota: &Stora
         )
     };
 
-    ui.label(bar_text);
+    ui.label(RichText::new(bar_text).size(15.0).strong());
     if quota.has_limit && quota.limit_bytes > 0 {
-        ui.add(
-            egui::ProgressBar::new(frac)
-                .fill(palette.accent)
-                .desired_height(7.0),
-        );
+        ui.scope(|ui| {
+            ui.visuals_mut().extreme_bg_color = palette.border_strong;
+            ui.add(
+                egui::ProgressBar::new(frac)
+                    .fill(palette.accent)
+                    .desired_height(7.0),
+            );
+        });
     }
-    ui.add_space(Spacing::XS);
     ui.label(
         RichText::new(format!(
             "Drive: {} · {}: {}",
@@ -415,7 +424,9 @@ pub(crate) fn render_files_view(
     );
     ui.add_space(Spacing::SM);
 
-    if view == CloudViewKind::MyFiles {
+    if view == CloudViewKind::MyFiles
+        && (state.breadcrumbs.len() > 1 || state.active_drive_id != "my_drive")
+    {
         render_breadcrumbs(ui, palette, &account_id, state, bridge);
         ui.add_space(Spacing::SM);
     }
@@ -444,9 +455,47 @@ pub(crate) fn render_files_view(
     render_active_dialog(ui, palette, lang, &account_id, state, bridge);
 
     // Main virtualized listing + optional inspector side panel
-    let inspector_width = if state.inspector_open { 320.0 } else { 0.0 };
-    let list_width = (ui.available_width() - inspector_width - Spacing::MD).max(320.0);
-
+    let available = ui.available_width();
+    let selected = state
+        .selected_file_id
+        .as_deref()
+        .and_then(|id| source_items.iter().find(|it| it.file_id == id));
+    let side = state.inspector_open && selected.is_some() && available >= 850.0;
+    let inspector_width = if side { 340.0 } else { available };
+    let list_width = if side {
+        available - inspector_width - Spacing::SM
+    } else {
+        available
+    };
+    let inspector = |ui: &mut Ui, state: &mut FilesViewState| {
+        if state.inspector_open
+            && let Some(item) = selected
+        {
+            ui.vertical(|ui| {
+                ui.set_width(inspector_width);
+                Frame::new()
+                    .fill(palette.bg_surface_elevated)
+                    .corner_radius(16)
+                    .inner_margin(14)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        render_inspector_panel(
+                            ui,
+                            palette,
+                            lang,
+                            &account_id,
+                            item,
+                            snapshot,
+                            state,
+                            bridge,
+                        );
+                    });
+            });
+        }
+    };
+    if !side {
+        inspector(ui, state);
+    }
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.set_width(list_width);
@@ -470,6 +519,7 @@ pub(crate) fn render_files_view(
                 match state.layout_mode {
                     FilesLayoutMode::List => render_virtual_list(
                         ui,
+                        lang,
                         palette,
                         view,
                         &account_id,
@@ -482,6 +532,7 @@ pub(crate) fn render_files_view(
                     ),
                     FilesLayoutMode::Grid => render_virtual_grid(
                         ui,
+                        lang,
                         palette,
                         view,
                         &account_id,
@@ -496,36 +547,21 @@ pub(crate) fn render_files_view(
             }
         });
 
-        if state.inspector_open
-            && let Some(selected_item) = state
-                .selected_file_id
-                .as_deref()
-                .and_then(|id| source_items.iter().find(|it| it.file_id == id))
-                .cloned()
-        {
-            ui.add_space(Spacing::MD);
-            ui.vertical(|ui| {
-                ui.set_width(inspector_width);
-                render_inspector_panel(
-                    ui,
-                    palette,
-                    lang,
-                    &account_id,
-                    &selected_item,
-                    snapshot,
-                    state,
-                    bridge,
-                );
-            });
+        if side {
+            inspector(ui, state);
         }
     });
 
     ui.add_space(Spacing::SM);
-    ui.label(
-        RichText::new(t(lang, TextKey::FilesShortcutsHint))
-            .size(11.5)
-            .color(palette.text_muted),
-    );
+    let shortcuts = t(lang, TextKey::FilesShortcutsHint);
+    if ui.available_width() < 840.0 {
+        ui.menu_button(t(lang, TextKey::ShortcutMenu), |ui| {
+            ui.set_max_width(300.0);
+            ui.label(shortcuts);
+        });
+    } else {
+        crate::components::single_line(ui, shortcuts, 13.0, palette.text_muted);
+    }
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -541,85 +577,97 @@ fn render_toolbar(
 ) {
     surface_card(ui, palette, |ui| {
         ui.set_width(ui.available_width());
-        ui.horizontal_wrapped(|ui| {
-            // Account switcher
-            if snapshot.accounts.len() > 1 {
-                ui.label(
-                    RichText::new(format!("{}:", t(lang, TextKey::FilesAccountLabel)))
-                        .size(12.0)
-                        .color(palette.text_muted),
-                );
-                let active_label = snapshot
-                    .accounts
-                    .iter()
-                    .find(|a| a.account_id == account_id)
-                    .map_or(account_id, |a| a.email.as_str());
-                egui::ComboBox::from_id_salt("files_account_combo")
-                    .selected_text(active_label)
-                    .show_ui(ui, |ui| {
-                        for acct in &snapshot.accounts {
-                            if ui
-                                .selectable_label(acct.account_id == account_id, &acct.email)
-                                .clicked()
-                            {
-                                *state = FilesViewState::new();
-                                state.selected_account_id = Some(acct.account_id.clone());
-                                state.ensure_loaded(view, &acct.account_id, bridge);
-                            }
-                        }
-                    });
-            }
-
-            // Shared Drive selector when in My Files (`FM-10`)
-            if view == CloudViewKind::MyFiles && !snapshot.shared_drives.is_empty() {
-                ui.label(
-                    RichText::new(format!("{}:", t(lang, TextKey::FilesSharedDriveLabel)))
-                        .size(12.0)
-                        .color(palette.text_muted),
-                );
-                let drive_label = if state.active_drive_id == "my_drive" {
-                    t(lang, TextKey::FilesMyDriveRoot)
-                } else {
-                    snapshot
-                        .shared_drives
+        let has_drives = view == CloudViewKind::MyFiles && !snapshot.shared_drives.is_empty();
+        if snapshot.accounts.len() > 1 || has_drives {
+            ui.horizontal_wrapped(|ui| {
+                // Account switcher
+                if snapshot.accounts.len() > 1 {
+                    ui.label(
+                        RichText::new(format!("{}:", t(lang, TextKey::FilesAccountLabel)))
+                            .size(12.0)
+                            .color(palette.text_muted),
+                    );
+                    let active_label = snapshot
+                        .accounts
                         .iter()
-                        .find(|d| d.drive_id == state.active_drive_id)
-                        .map_or(state.active_drive_id.as_str(), |d| d.name.as_str())
-                };
-                egui::ComboBox::from_id_salt("files_drive_combo")
-                    .selected_text(drive_label)
-                    .show_ui(ui, |ui| {
-                        if ui
-                            .selectable_label(
-                                state.active_drive_id == "my_drive",
-                                t(lang, TextKey::FilesMyDriveRoot),
-                            )
-                            .clicked()
-                        {
-                            "my_drive".clone_into(&mut state.active_drive_id);
-                            state.breadcrumbs = vec![(
-                                "root".to_owned(),
-                                t(lang, TextKey::FilesMyDriveRoot).to_owned(),
-                            )];
-                            state.trigger_load(view, account_id, false, bridge);
-                        }
-                        for drv in &snapshot.shared_drives {
+                        .find(|a| a.account_id == account_id)
+                        .map_or(account_id, |a| a.email.as_str());
+                    egui::ComboBox::from_id_salt("files_account_combo")
+                        .selected_text(active_label)
+                        .show_ui(ui, |ui| {
+                            for acct in &snapshot.accounts {
+                                if ui
+                                    .selectable_label(acct.account_id == account_id, &acct.email)
+                                    .clicked()
+                                {
+                                    *state = FilesViewState::new();
+                                    state.selected_account_id = Some(acct.account_id.clone());
+                                    state.ensure_loaded(view, &acct.account_id, bridge);
+                                }
+                            }
+                        });
+                }
+
+                // Shared Drive selector when in My Files (`FM-10`)
+                if has_drives {
+                    ui.label(
+                        RichText::new(format!("{}:", t(lang, TextKey::FilesSharedDriveLabel)))
+                            .size(12.0)
+                            .color(palette.text_muted),
+                    );
+                    let drive_label = if state.active_drive_id == "my_drive" {
+                        t(lang, TextKey::FilesMyDriveRoot)
+                    } else {
+                        snapshot
+                            .shared_drives
+                            .iter()
+                            .find(|d| d.drive_id == state.active_drive_id)
+                            .map_or(state.active_drive_id.as_str(), |d| d.name.as_str())
+                    };
+                    egui::ComboBox::from_id_salt("files_drive_combo")
+                        .selected_text(drive_label)
+                        .show_ui(ui, |ui| {
                             if ui
-                                .selectable_label(state.active_drive_id == drv.drive_id, &drv.name)
+                                .selectable_label(
+                                    state.active_drive_id == "my_drive",
+                                    t(lang, TextKey::FilesMyDriveRoot),
+                                )
                                 .clicked()
                             {
-                                state.active_drive_id.clone_from(&drv.drive_id);
-                                state.breadcrumbs = vec![(drv.drive_id.clone(), drv.name.clone())];
+                                "my_drive".clone_into(&mut state.active_drive_id);
+                                state.breadcrumbs = vec![(
+                                    "root".to_owned(),
+                                    t(lang, TextKey::FilesMyDriveRoot).to_owned(),
+                                )];
                                 state.trigger_load(view, account_id, false, bridge);
                             }
-                        }
-                    });
-            }
-
+                            for drv in &snapshot.shared_drives {
+                                if ui
+                                    .selectable_label(
+                                        state.active_drive_id == drv.drive_id,
+                                        &drv.name,
+                                    )
+                                    .clicked()
+                                {
+                                    state.active_drive_id.clone_from(&drv.drive_id);
+                                    state.breadcrumbs =
+                                        vec![(drv.drive_id.clone(), drv.name.clone())];
+                                    state.trigger_load(view, account_id, false, bridge);
+                                }
+                            }
+                        });
+                }
+            });
+        }
+        let compact = ui.available_width() < 530.0;
+        let search_width =
+            (ui.available_width() - if compact { 198.0 } else { 280.0 }).clamp(160.0, 760.0);
+        ui.horizontal_wrapped(|ui| {
             // Hybrid search bar (`FM-02`)
             let search_resp = ui.add(
                 egui::TextEdit::singleline(&mut state.search_query)
-                    .desired_width(210.0)
+                    .desired_width(search_width)
+                    .margin(egui::Margin::symmetric(16, 10))
                     .hint_text(t(lang, TextKey::FilesSearchPlaceholder)),
             );
             if state.focus_search_next_frame {
@@ -628,10 +676,26 @@ fn render_toolbar(
             }
             ui.checkbox(
                 &mut state.search_local_only,
-                t(lang, TextKey::FilesSearchLocal),
-            );
-            if ui.button(t(lang, TextKey::FilesSearchRemote)).clicked()
-                && !state.search_query.trim().is_empty()
+                t(
+                    lang,
+                    if compact {
+                        TextKey::SearchLocalCompact
+                    } else {
+                        TextKey::FilesSearchLocal
+                    },
+                ),
+            )
+            .on_hover_text(t(lang, TextKey::FilesSearchLocal));
+            let has_query = !state.search_query.trim().is_empty();
+            let submitted = search_resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            if (ui
+                .add_enabled(
+                    has_query,
+                    egui::Button::new(t(lang, TextKey::FileSearch)).corner_radius(20),
+                )
+                .clicked()
+                || submitted)
+                && has_query
             {
                 bridge.send(DaemonCommand::SearchFiles {
                     account_id: account_id.to_owned(),
@@ -639,7 +703,8 @@ fn render_toolbar(
                     local_only: state.search_local_only,
                 });
             }
-
+        });
+        ui.horizontal_wrapped(|ui| {
             // List / Grid toggle (`FM-03`)
             ui.selectable_value(
                 &mut state.layout_mode,
@@ -678,7 +743,14 @@ fn render_toolbar(
                     );
                 });
             if ui
-                .button(if state.sort_asc { "A-Z" } else { "Z-A" })
+                .button(t(
+                    lang,
+                    if state.sort_asc {
+                        TextKey::SortAscending
+                    } else {
+                        TextKey::SortDescending
+                    },
+                ))
                 .clicked()
             {
                 state.sort_asc = !state.sort_asc;
@@ -690,7 +762,8 @@ fn render_toolbar(
                         name: String::new(),
                     };
                 }
-                if ui.button(t(lang, TextKey::FilesUpload)).clicked() {
+                if crate::components::primary(ui, palette, t(lang, TextKey::FilesUpload)).clicked()
+                {
                     state.dialog = FileDialog::Upload {
                         local_path: String::new(),
                     };
@@ -741,9 +814,9 @@ fn render_feedback_and_prompts(
             Ok(ok) => (ok.as_str(), palette.synced.fg),
             Err(err) => (err.as_str(), palette.error.fg),
         };
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(msg).size(12.5).color(color));
-            if ui.small_button("x").clicked() {
+            if ui.button(t(lang, TextKey::FilesDismiss)).clicked() {
                 bridge.send(DaemonCommand::ClearFilePrompts);
             }
         });
@@ -759,12 +832,14 @@ fn render_feedback_and_prompts(
             );
             ui.label(
                 RichText::new(format!(
-                    "File '{file_id}' was flagged by Google as malware/abusive. Confirm explicit consent to download to '{dest_path}'."
+                    "{}\nID: {file_id}\n{}: {dest_path}",
+                    t(lang, TextKey::FilesFlagWarning),
+                    t(lang, TextKey::FilesDestination)
                 ))
                 .size(12.5)
                 .color(palette.text_secondary),
             );
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if ui
                     .button(t(lang, TextKey::FilesAbuseConsentConfirm))
                     .clicked()
@@ -791,10 +866,10 @@ fn render_feedback_and_prompts(
                     .size(12.5)
                     .color(palette.conflict.fg),
             );
-            ui.label(RichText::new(reason).size(11.5).color(palette.text_muted));
-            ui.horizontal(|ui| {
+            ui.label(RichText::new(reason).size(13.0).color(palette.text_muted));
+            ui.horizontal_wrapped(|ui| {
                 if !url.is_empty() {
-                    ui.label(RichText::new(url).monospace().size(11.5));
+                    ui.label(RichText::new(url).monospace().size(13.0));
                 }
                 if ui.button(t(lang, TextKey::AccountsCancelButton)).clicked() {
                     bridge.send(DaemonCommand::ClearFilePrompts);
@@ -819,13 +894,6 @@ fn render_selection_action_bar(
     surface_card(ui, palette, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {
-            ui.label(
-                RichText::new(&item.name)
-                    .strong()
-                    .size(13.0)
-                    .color(palette.text_primary),
-            );
-
             if view == CloudViewKind::Trash {
                 if ui.button(t(lang, TextKey::FilesRestore)).clicked() {
                     bridge.send(DaemonCommand::RestoreFile {
@@ -903,7 +971,10 @@ fn render_selection_action_bar(
                 }
             }
 
-            if ui.button(t(lang, TextKey::FilesProperties)).clicked() {
+            if ui
+                .selectable_label(state.inspector_open, t(lang, TextKey::FilesDetails))
+                .clicked()
+            {
                 state.inspector_open = !state.inspector_open;
                 if state.inspector_open {
                     bridge.send(DaemonCommand::LoadInspector {
@@ -938,7 +1009,7 @@ fn render_active_dialog(
             FileDialog::NewFolder { name } => {
                 ui.label(RichText::new(t(lang, TextKey::FilesNewFolder)).strong());
                 ui.text_edit_singleline(name);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui.button(t(lang, TextKey::FilesNewFolder)).clicked()
                         && !name.trim().is_empty()
                     {
@@ -957,7 +1028,7 @@ fn render_active_dialog(
             FileDialog::Rename { file_id, new_name } => {
                 ui.label(RichText::new(t(lang, TextKey::FilesRename)).strong());
                 ui.text_edit_singleline(new_name);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui.button(t(lang, TextKey::FilesRename)).clicked()
                         && !new_name.trim().is_empty()
                     {
@@ -978,11 +1049,11 @@ fn render_active_dialog(
                 target_parent_id,
             } => {
                 ui.label(RichText::new(t(lang, TextKey::FilesMove)).strong());
-                ui.horizontal(|ui| {
-                    ui.label("Target folder ID:");
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(t(lang, TextKey::FilesTargetFolder));
                     ui.text_edit_singleline(target_parent_id);
                 });
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui.button(t(lang, TextKey::FilesMove)).clicked()
                         && !target_parent_id.trim().is_empty()
                     {
@@ -1004,15 +1075,15 @@ fn render_active_dialog(
                 new_name,
             } => {
                 ui.label(RichText::new(t(lang, TextKey::FilesCopy)).strong());
-                ui.horizontal(|ui| {
-                    ui.label("Name:");
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(t(lang, TextKey::FilesSortName));
                     ui.text_edit_singleline(new_name);
                 });
-                ui.horizontal(|ui| {
-                    ui.label("Target folder ID:");
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(t(lang, TextKey::FilesTargetFolder));
                     ui.text_edit_singleline(target_parent_id);
                 });
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui.button(t(lang, TextKey::FilesCopy)).clicked() {
                         bridge.send(DaemonCommand::CopyFile {
                             account_id: account_id.to_owned(),
@@ -1034,7 +1105,7 @@ fn render_active_dialog(
                         .color(palette.error.fg),
                 );
                 ui.label(RichText::new(name.as_str()).monospace());
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui.button(t(lang, TextKey::FilesDeletePermanent)).clicked() {
                         bridge.send(DaemonCommand::DeletePermanent {
                             account_id: account_id.to_owned(),
@@ -1062,7 +1133,7 @@ fn render_active_dialog(
                     ))
                     .strong(),
                 );
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label("MIME:");
                     ui.selectable_value(export_mime, "application/pdf".to_owned(), "PDF");
                     ui.selectable_value(
@@ -1079,11 +1150,11 @@ fn render_active_dialog(
                     );
                     ui.selectable_value(export_mime, "text/csv".to_owned(), "CSV");
                 });
-                ui.horizontal(|ui| {
-                    ui.label("Output path:");
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(t(lang, TextKey::FilesDestination));
                     ui.text_edit_singleline(dest_path);
                 });
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui.button(t(lang, TextKey::FilesExportWorkspace)).clicked()
                         && !dest_path.trim().is_empty()
                     {
@@ -1109,11 +1180,11 @@ fn render_active_dialog(
             }
             FileDialog::Download { file_id, dest_path } => {
                 ui.label(RichText::new(t(lang, TextKey::FilesDownload)).strong());
-                ui.horizontal(|ui| {
-                    ui.label("Destination path:");
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(t(lang, TextKey::FilesDestination));
                     ui.text_edit_singleline(dest_path);
                 });
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui.button(t(lang, TextKey::FilesDownload)).clicked()
                         && !dest_path.trim().is_empty()
                     {
@@ -1132,12 +1203,13 @@ fn render_active_dialog(
             }
             FileDialog::Upload { local_path } => {
                 ui.label(RichText::new(t(lang, TextKey::FilesUpload)).strong());
-                ui.horizontal(|ui| {
-                    ui.label("Local file path:");
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(t(lang, TextKey::FilesSourcePath));
                     ui.text_edit_singleline(local_path);
                 });
-                ui.horizontal(|ui| {
-                    if ui.button(t(lang, TextKey::FilesUpload)).clicked()
+                ui.horizontal_wrapped(|ui| {
+                    if crate::components::primary(ui, palette, t(lang, TextKey::FilesUpload))
+                        .clicked()
                         && !local_path.trim().is_empty()
                     {
                         bridge.send(DaemonCommand::UploadFile {
@@ -1163,6 +1235,7 @@ fn render_active_dialog(
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn render_virtual_list(
     ui: &mut Ui,
+    lang: Language,
     palette: Palette,
     view: CloudViewKind,
     account_id: &str,
@@ -1173,9 +1246,40 @@ fn render_virtual_list(
     bridge: &DbusBridge,
     bench_scroll_offset: Option<f32>,
 ) {
+    let wide = ui.available_width() >= 570.0;
+    let header = ui
+        .allocate_exact_size(egui::vec2(ui.available_width(), 32.0), egui::Sense::hover())
+        .0;
+    let header_text = |x, align, key| {
+        ui.painter().text(
+            egui::pos2(x, header.center().y),
+            align,
+            t(lang, key),
+            egui::FontId::proportional(13.0),
+            palette.text_secondary,
+        );
+    };
+    header_text(
+        header.left() + 12.0,
+        egui::Align2::LEFT_CENTER,
+        TextKey::FilesSortName,
+    );
+    if wide {
+        header_text(
+            header.right() - 142.0,
+            egui::Align2::RIGHT_CENTER,
+            TextKey::FilesSortModified,
+        );
+    }
+    header_text(
+        header.right() - 14.0,
+        egui::Align2::RIGHT_CENTER,
+        TextKey::FilesSortSize,
+    );
+    ui.spacing_mut().item_spacing.y = 0.0;
     let mut scroll = egui::ScrollArea::vertical()
         .id_salt("cloud_files_virtual_list")
-        .max_height(460.0)
+        .max_height((ui.clip_rect().bottom() - ui.cursor().top() - 64.0).max(145.0))
         .auto_shrink([false, false]);
     if let Some(offset) = bench_scroll_offset {
         scroll = scroll.vertical_scroll_offset(offset);
@@ -1184,97 +1288,71 @@ fn render_virtual_list(
     let mut open_folder: Option<(String, String)> = None;
     let mut inspect_id: Option<String> = None;
 
-    scroll.show_rows(ui, 32.0, visible_indices.len(), |ui, row_range| {
+    scroll.show_rows(ui, 50.0, visible_indices.len(), |ui, row_range| {
         for row_idx in row_range {
             let item = &items[visible_indices[row_idx]];
             let is_selected = state.selected_file_id.as_deref() == Some(item.file_id.as_str());
-            let fill = if is_selected {
-                palette.accent_tint
-            } else if row_idx % 2 == 0 {
-                palette.bg_surface
+            let (rect, resp) = ui
+                .allocate_exact_size(egui::vec2(ui.available_width(), 50.0), egui::Sense::click());
+            let name = format_display_name(item, duplicate_names);
+
+            resp.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::Button, true, is_selected, &name)
+            });
+            let painter = ui.painter();
+            if is_selected || resp.hovered() || resp.has_focus() {
+                painter.rect_filled(
+                    rect,
+                    8,
+                    if is_selected {
+                        palette.accent_tint
+                    } else {
+                        palette.bg_surface_elevated
+                    },
+                );
+            }
+            painter.hline(
+                rect.x_range(),
+                rect.bottom(),
+                Stroke::new(1.0, palette.border_subtle),
+            );
+            let icon = egui::Rect::from_center_size(
+                rect.left_center() + egui::vec2(23.0, 0.0),
+                egui::Vec2::splat(24.0),
+            );
+            file_icon(painter, icon, item, palette);
+            let y = rect.center().y;
+            let end = rect.right() - if wide { 250.0 } else { 110.0 };
+            let name_rect = egui::Rect::from_min_max(
+                egui::pos2(rect.left() + 46.0, rect.top()),
+                egui::pos2(end, rect.bottom()),
+            );
+            let caption = file_caption(item, lang, &name);
+            if paint_name(ui, name_rect, &caption, palette) {
+                resp.clone().on_hover_text(&name);
+            }
+            if wide {
+                let date = item.modified_time.get(..10).unwrap_or("—");
+                painter.text(
+                    egui::pos2(rect.right() - 142.0, y),
+                    egui::Align2::RIGHT_CENTER,
+                    date,
+                    egui::FontId::proportional(13.0),
+                    palette.text_secondary,
+                );
+            }
+            let bytes = if item.is_folder || item.is_workspace_doc {
+                "—".to_owned()
             } else {
-                palette.bg_surface_elevated
+                format_bytes(item.size_bytes)
             };
-
-            let resp = Frame::new()
-                .fill(fill)
-                .stroke(if is_selected {
-                    Stroke::new(1.0, palette.accent)
-                } else {
-                    Stroke::NONE
-                })
-                .corner_radius(CornerRadius::same(Radius::SM))
-                .inner_margin(Margin::symmetric(10, 5))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        let icon = if item.is_folder {
-                            IconKind::MyFiles
-                        } else if item.starred {
-                            IconKind::Starred
-                        } else {
-                            IconKind::Overview
-                        };
-                        paint_icon(
-                            ui,
-                            icon,
-                            15.0,
-                            if item.is_folder {
-                                palette.accent
-                            } else {
-                                palette.text_secondary
-                            },
-                        );
-
-                        let display_name = format_display_name(item, duplicate_names);
-                        ui.label(
-                            RichText::new(display_name)
-                                .size(13.0)
-                                .color(palette.text_primary),
-                        );
-                        if item.is_workspace_doc {
-                            ui.label(
-                                RichText::new("[Workspace]")
-                                    .size(11.0)
-                                    .color(palette.syncing.fg),
-                            );
-                        } else if item.is_shortcut {
-                            ui.label(
-                                RichText::new("[Shortcut]")
-                                    .size(11.0)
-                                    .color(palette.text_muted),
-                            );
-                        }
-
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let size_label = if item.is_folder || item.is_workspace_doc {
-                                "—".to_owned()
-                            } else {
-                                format_bytes(item.size_bytes)
-                            };
-                            ui.label(
-                                RichText::new(size_label)
-                                    .monospace()
-                                    .size(11.5)
-                                    .color(palette.text_secondary),
-                            );
-                            ui.add_space(Spacing::MD);
-                            let mod_short = item
-                                .modified_time
-                                .get(..10)
-                                .unwrap_or(item.modified_time.as_str());
-                            ui.label(
-                                RichText::new(mod_short)
-                                    .monospace()
-                                    .size(11.5)
-                                    .color(palette.text_muted),
-                            );
-                        });
-                    });
-                })
-                .response
-                .interact(egui::Sense::click());
-
+            painter.text(
+                egui::pos2(rect.right() - 14.0, y),
+                egui::Align2::RIGHT_CENTER,
+                bytes,
+                egui::FontId::proportional(13.0),
+                palette.text_secondary,
+            );
             if resp.clicked() {
                 state.selected_file_id = Some(item.file_id.clone());
                 if state.inspector_open {
@@ -1310,6 +1388,7 @@ fn render_virtual_list(
 #[allow(clippy::too_many_arguments)]
 fn render_virtual_grid(
     ui: &mut Ui,
+    lang: Language,
     palette: Palette,
     view: CloudViewKind,
     account_id: &str,
@@ -1327,7 +1406,7 @@ fn render_virtual_grid(
 
     let mut scroll = egui::ScrollArea::vertical()
         .id_salt("cloud_files_virtual_grid")
-        .max_height(460.0)
+        .max_height((ui.clip_rect().bottom() - ui.cursor().top() - 64.0).max(145.0))
         .auto_shrink([false, false]);
     if let Some(offset) = bench_scroll_offset {
         scroll = scroll.vertical_scroll_offset(offset);
@@ -1345,64 +1424,75 @@ fn render_virtual_grid(
                     }
                     let item = &items[visible_indices[idx]];
                     let selected = state.selected_file_id.as_deref() == Some(item.file_id.as_str());
-                    let resp = Frame::new()
-                        .fill(if selected {
+                    let (tile, resp) =
+                        ui.allocate_exact_size(egui::vec2(tile_width, 92.0), egui::Sense::click());
+                    let name = format_display_name(item, duplicate_names);
+
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::selected(egui::Role::Button, true, selected, &name)
+                    });
+                    ui.painter().rect_filled(
+                        tile,
+                        14,
+                        if selected {
                             palette.accent_tint
                         } else {
-                            palette.bg_surface
-                        })
-                        .stroke(Stroke::new(
-                            1.0,
-                            if selected {
-                                palette.accent
-                            } else {
-                                palette.border_subtle
-                            },
-                        ))
-                        .corner_radius(CornerRadius::same(Radius::MD))
-                        .inner_margin(Margin::same(10))
-                        .show(ui, |ui| {
-                            ui.set_width(tile_width - 24.0);
-                            ui.set_min_height(68.0);
-                            paint_icon(
-                                ui,
-                                if item.is_folder {
-                                    IconKind::MyFiles
-                                } else {
-                                    IconKind::Overview
-                                },
-                                18.0,
-                                palette.accent,
-                            );
-                            let name = format_display_name(item, duplicate_names);
-                            ui.label(
-                                RichText::new(truncate_label(&name, 24))
-                                    .size(12.5)
-                                    .strong()
-                                    .color(palette.text_primary),
-                            );
-                            ui.label(
-                                RichText::new(if item.is_folder {
-                                    "Folder".to_owned()
-                                } else {
-                                    format_bytes(item.size_bytes)
-                                })
-                                .size(11.0)
-                                .color(palette.text_muted),
-                            );
-                        })
-                        .response
-                        .interact(egui::Sense::click());
-
+                            palette.bg_surface_elevated
+                        },
+                    );
+                    if resp.hovered() || resp.has_focus() {
+                        ui.painter().rect_stroke(
+                            tile,
+                            14,
+                            Stroke::new(1.0, palette.accent),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    let icon = egui::Rect::from_min_size(
+                        tile.min + egui::vec2(14.0, 13.0),
+                        egui::Vec2::splat(27.0),
+                    );
+                    file_icon(ui.painter(), icon, item, palette);
+                    let kind = if item.is_folder {
+                        t(lang, TextKey::FolderKind).to_owned()
+                    } else if item.is_workspace_doc {
+                        "Workspace".into()
+                    } else {
+                        format_bytes(item.size_bytes)
+                    };
+                    ui.painter().text(
+                        tile.right_top() + egui::vec2(-14.0, 27.0),
+                        egui::Align2::RIGHT_CENTER,
+                        kind,
+                        egui::FontId::proportional(13.0),
+                        palette.text_secondary,
+                    );
+                    let area = egui::Rect::from_min_max(
+                        tile.min + egui::vec2(14.0, 44.0),
+                        tile.max - egui::vec2(14.0, 8.0),
+                    );
+                    if paint_name(ui, area, &file_caption(item, lang, &name), palette) {
+                        resp.clone().on_hover_text(&name);
+                    }
                     if resp.clicked() {
                         state.selected_file_id = Some(item.file_id.clone());
+                        if resp.double_clicked()
+                            && !(item.is_folder && view == CloudViewKind::MyFiles)
+                        {
+                            state.inspector_open = true;
+                        }
+                        if state.inspector_open && state.bench_items.is_none() {
+                            bridge.send(DaemonCommand::LoadInspector {
+                                account_id: account_id.to_owned(),
+                                file_id: item.file_id.clone(),
+                            });
+                        }
                     }
                     if resp.double_clicked() && item.is_folder && view == CloudViewKind::MyFiles {
                         open_folder = Some((item.file_id.clone(), item.name.clone()));
                     }
                 }
             });
-            ui.add_space(Spacing::XS);
         }
     });
 
@@ -1425,7 +1515,7 @@ fn render_inspector_panel(
     bridge: &DbusBridge,
 ) {
     surface_card(ui, palette, |ui| {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.selectable_value(
                 &mut state.inspector_tab,
                 InspectorTab::Properties,
@@ -1474,56 +1564,62 @@ fn render_inspector_panel(
                     });
                 }
                 ui.add_space(Spacing::XS);
-                ui.label(
-                    RichText::new(format!("ID: {}", item.file_id))
-                        .monospace()
-                        .size(11.5)
-                        .color(palette.text_muted),
-                );
-                ui.label(
-                    RichText::new(format!("MIME: {}", item.mime_type))
-                        .size(11.5)
-                        .color(palette.text_secondary),
-                );
-                ui.label(
-                    RichText::new(format!("Size: {}", format_bytes(item.size_bytes)))
-                        .size(11.5)
-                        .color(palette.text_secondary),
-                );
-                if !item.head_revision_id.is_empty() {
-                    ui.label(
-                        RichText::new(format!("Head rev: {}", item.head_revision_id))
-                            .monospace()
-                            .size(11.0),
-                    );
+                if !item.is_folder {
+                    ui.label(format!(
+                        "{}: {}",
+                        t(lang, TextKey::FilesSortSize),
+                        format_bytes(item.size_bytes)
+                    ));
                 }
-                if !item.sha256_checksum.is_empty() {
-                    ui.label(
-                        RichText::new(format!("SHA-256: {}", item.sha256_checksum))
-                            .monospace()
-                            .size(10.5),
-                    );
+                if !item.modified_time.is_empty() {
+                    ui.label(format!(
+                        "{}: {}",
+                        t(lang, TextKey::FilesSortModified),
+                        item.modified_time
+                    ));
                 }
-                if !item.md5_checksum.is_empty() {
-                    ui.label(
-                        RichText::new(format!("MD5: {}", item.md5_checksum))
-                            .monospace()
-                            .size(10.5),
-                    );
+                let actions: Vec<_> = [
+                    (item.can_edit, TextKey::FilesAllowEdit),
+                    (item.can_share, TextKey::FilesAllowShare),
+                    (item.can_trash, TextKey::FilesTrash),
+                    (item.can_delete, TextKey::FilesDeletePermanent),
+                ]
+                .into_iter()
+                .filter(|(allowed, _)| *allowed)
+                .map(|(_, key)| t(lang, key))
+                .collect();
+                if actions.is_empty() {
+                    ui.label(t(lang, TextKey::FilesAccessReadOnly));
+                } else {
+                    ui.label(format!(
+                        "{}: {}",
+                        t(lang, TextKey::FilesAllowed),
+                        actions.join(", ")
+                    ));
                 }
-                ui.label(
-                    RichText::new(format!(
-                        "Capabilities: edit={} share={} trash={} delete={}",
-                        item.can_edit, item.can_share, item.can_trash, item.can_delete
-                    ))
-                    .size(11.0)
-                    .color(palette.text_muted),
-                );
+                ui.collapsing(t(lang, TextKey::FilesTechnical), |ui| {
+                    for (label, value) in [
+                        ("ID", &item.file_id),
+                        ("MIME", &item.mime_type),
+                        (t(lang, TextKey::FilesRevision), &item.head_revision_id),
+                        ("SHA-256", &item.sha256_checksum),
+                        ("MD5", &item.md5_checksum),
+                    ] {
+                        if !value.is_empty() {
+                            ui.label(
+                                RichText::new(format!("{label}: {value}"))
+                                    .monospace()
+                                    .size(13.0)
+                                    .color(palette.text_secondary),
+                            );
+                        }
+                    }
+                });
             }
             InspectorTab::Revisions => {
                 if snapshot.selected_revisions.is_empty() {
                     ui.label(
-                        RichText::new("No revisions available.")
+                        RichText::new(t(lang, TextKey::FilesNoRevisions))
                             .size(12.0)
                             .color(palette.text_muted),
                     );
@@ -1537,14 +1633,14 @@ fn render_inspector_panel(
                                 rev.modified_time
                             ))
                             .monospace()
-                            .size(11.0),
+                            .size(13.0),
                         );
                     }
                 }
             }
             InspectorTab::Sharing => {
                 for perm in &snapshot.selected_permissions {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         let target = if !perm.email_address.is_empty() {
                             perm.email_address.as_str()
                         } else if !perm.domain.is_empty() {
@@ -1552,14 +1648,22 @@ fn render_inspector_panel(
                         } else {
                             perm.perm_type.as_str()
                         };
-                        ui.label(RichText::new(format!("{target} ({})", perm.role)).size(11.5));
+                        let role = |value: &str| match value {
+                            "reader" => t(lang, TextKey::FilesReader),
+                            "commenter" => t(lang, TextKey::FilesCommenter),
+                            "writer" => t(lang, TextKey::FilesWriter),
+                            _ => perm.role.as_str(),
+                        };
+                        ui.label(
+                            RichText::new(format!("{target} ({})", role(&perm.role))).size(13.0),
+                        );
                         if item.can_share {
                             let next_role = match perm.role.as_str() {
                                 "reader" => "commenter",
                                 "commenter" => "writer",
                                 _ => "reader",
                             };
-                            if ui.small_button(format!("-> {next_role}")).clicked() {
+                            if ui.button(format!("→ {}", role(next_role))).clicked() {
                                 bridge.send(DaemonCommand::UpdatePermission {
                                     account_id: account_id.to_owned(),
                                     file_id: item.file_id.clone(),
@@ -1567,7 +1671,7 @@ fn render_inspector_panel(
                                     role: next_role.to_owned(),
                                 });
                             }
-                            if ui.small_button("x").clicked() {
+                            if ui.button(t(lang, TextKey::FilesRemoveAccess)).clicked() {
                                 bridge.send(DaemonCommand::DeletePermission {
                                     account_id: account_id.to_owned(),
                                     file_id: item.file_id.clone(),
@@ -1580,40 +1684,48 @@ fn render_inspector_panel(
 
                 if item.can_share {
                     ui.separator();
-                    ui.horizontal(|ui| {
-                        ui.selectable_value(&mut state.new_perm_type, "user".to_owned(), "User");
+                    ui.horizontal_wrapped(|ui| {
+                        ui.selectable_value(
+                            &mut state.new_perm_type,
+                            "user".to_owned(),
+                            t(lang, TextKey::FilesSharedUser),
+                        );
                         ui.selectable_value(
                             &mut state.new_perm_type,
                             "anyone".to_owned(),
-                            "Anyone",
+                            t(lang, TextKey::FilesSharedPublic),
                         );
                     });
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.selectable_value(
                             &mut state.new_perm_role,
                             "reader".to_owned(),
-                            "Reader",
+                            t(lang, TextKey::FilesReader),
                         );
                         ui.selectable_value(
                             &mut state.new_perm_role,
                             "commenter".to_owned(),
-                            "Commenter",
+                            t(lang, TextKey::FilesCommenter),
                         );
                         ui.selectable_value(
                             &mut state.new_perm_role,
                             "writer".to_owned(),
-                            "Editor",
+                            t(lang, TextKey::FilesWriter),
                         );
                     });
                     if state.new_perm_type == "anyone" {
-                        ui.checkbox(&mut state.new_perm_expansive, "enforceExpansiveAccess");
+                        ui.checkbox(
+                            &mut state.new_perm_expansive,
+                            t(lang, TextKey::FilesExpansive),
+                        )
+                        .on_hover_text("enforceExpansiveAccess");
                     } else {
                         ui.add(
                             egui::TextEdit::singleline(&mut state.new_perm_target)
                                 .hint_text("email@example.com"),
                         );
                     }
-                    if ui.button("Add permission").clicked() {
+                    if ui.button(t(lang, TextKey::FilesGrantAccess)).clicked() {
                         bridge.send(DaemonCommand::CreatePermission {
                             account_id: account_id.to_owned(),
                             file_id: item.file_id.clone(),
@@ -1626,8 +1738,8 @@ fn render_inspector_panel(
                     }
                 } else {
                     ui.label(
-                        RichText::new("capabilities.canShare = false (read-only sharing)")
-                            .size(11.5)
+                        RichText::new(t(lang, TextKey::FilesNoSharing))
+                            .size(13.0)
                             .color(palette.text_muted),
                     );
                 }
@@ -1817,13 +1929,47 @@ fn sort_label(lang: Language, col: SortColumn) -> &'static str {
     }
 }
 
-fn truncate_label(s: &str, max_chars: usize) -> String {
-    if s.chars().count() <= max_chars {
-        return s.to_owned();
+fn file_icon(p: &egui::Painter, rect: egui::Rect, item: &DriveNodeDto, palette: Palette) {
+    if item.is_folder {
+        paint_at(p, IconKind::MyFiles, rect, palette.text_secondary);
+    } else {
+        crate::icons::document(p, rect, &item.name);
     }
-    let mut out: String = s.chars().take(max_chars.saturating_sub(1)).collect();
-    out.push('…');
-    out
+    if item.starred {
+        let star = egui::Rect::from_center_size(
+            rect.right_bottom() - egui::vec2(2.0, 3.0),
+            egui::Vec2::splat(14.0),
+        );
+        p.circle_filled(star.center(), 8.0, palette.bg_surface);
+        paint_at(p, IconKind::Starred, star, palette.accent);
+    }
+}
+
+fn file_caption(item: &DriveNodeDto, lang: Language, name: &str) -> String {
+    if item.is_shortcut {
+        format!("{} · {name}", t(lang, TextKey::FileShortcut))
+    } else if item.is_workspace_doc {
+        format!("Workspace · {name}")
+    } else {
+        name.to_owned()
+    }
+}
+
+fn paint_name(ui: &Ui, rect: egui::Rect, name: &str, palette: Palette) -> bool {
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        name.to_owned(),
+        egui::FontId::proportional(14.5),
+        palette.text_primary,
+    );
+    job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width().max(1.0));
+    let galley = ui.painter().layout_job(job);
+    let elided = galley.elided;
+    ui.painter().galley(
+        rect.left_center() - egui::vec2(0.0, galley.size().y / 2.0),
+        galley,
+        palette.text_primary,
+    );
+    elided
 }
 
 /// Formats a byte count into a clean binary-prefixed human string (`KiB`, `MiB`, `GiB`).
@@ -1832,7 +1978,9 @@ pub(crate) fn format_bytes(bytes: u64) -> String {
     const MIB: f64 = KIB * 1024.0;
     const GIB: f64 = MIB * 1024.0;
     let b = bytes as f64;
-    if b >= GIB {
+    if b >= 1024.0 * GIB {
+        format!("{:.2} TiB", b / (1024.0 * GIB))
+    } else if b >= GIB {
         format!("{:.2} GiB", b / GIB)
     } else if b >= MIB {
         format!("{:.1} MiB", b / MIB)

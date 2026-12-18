@@ -4,36 +4,72 @@ use egui::{CornerRadius, Frame, Margin, RichText, Stroke, Ui};
 
 /// Renders a high-contrast semantic status badge (`WCAG AA >= 4.5:1`).
 pub(crate) fn status_badge(ui: &mut Ui, label: &str, colors: BadgeColors) {
-    Frame::new()
-        .fill(colors.bg)
-        .stroke(Stroke::new(1.0, colors.border))
-        .corner_radius(CornerRadius::same(Radius::PILL))
-        .inner_margin(Margin::symmetric(10, 4))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                let (dot_rect, _) =
-                    ui.allocate_exact_size(egui::vec2(7.0, 7.0), egui::Sense::hover());
-                ui.painter()
-                    .circle_filled(dot_rect.center(), 3.5, colors.fg);
-                ui.label(RichText::new(label).size(12.0).strong().color(colors.fg));
-            });
-        });
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        egui::FontId::proportional(13.0),
+        colors.fg,
+    );
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(galley.size().x + 34.0, 28.0),
+        egui::Sense::hover(),
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, label));
+    ui.painter().rect(
+        rect,
+        Radius::PILL,
+        colors.bg,
+        Stroke::new(1.0, colors.border),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter()
+        .circle_filled(rect.left_center() + egui::vec2(13.0, 0.0), 3.5, colors.fg);
+    ui.painter().galley(
+        rect.left_center() + egui::vec2(23.0, -galley.size().y / 2.0),
+        galley,
+        colors.fg,
+    );
 }
 
-/// Renders an elevated surface card container with consistent padding and border tokens.
+/// Shared sections use the parent's surface. Only inset controls have their own fill.
 pub(crate) fn surface_card<R>(
     ui: &mut Ui,
-    palette: Palette,
+    _palette: Palette,
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> R {
-    Frame::new()
-        .fill(palette.bg_surface)
-        .stroke(Stroke::new(1.0, palette.border_subtle))
-        .corner_radius(CornerRadius::same(Radius::MD))
-        .inner_margin(Margin::same(Spacing::LG as i8))
-        .show(ui, add_contents)
-        .inner
+    ui.vertical(add_contents).inner
+}
+
+pub(crate) fn primary(ui: &mut Ui, palette: Palette, label: &str) -> egui::Response {
+    ui.add(
+        egui::Button::new(RichText::new(label).color(palette.accent_on_fill).strong())
+            .fill(palette.accent)
+            .corner_radius(20)
+            .min_size(egui::vec2(0.0, 40.0)),
+    )
+}
+
+pub(crate) fn tab(ui: &mut Ui, palette: Palette, active: bool, label: &str) -> egui::Response {
+    let ink = if active {
+        palette.accent
+    } else {
+        palette.text_secondary
+    };
+    let r = ui.add(
+        egui::Button::new(RichText::new(label).color(ink).strong())
+            .frame_when_inactive(false)
+            .min_size(egui::vec2(0.0, 40.0)),
+    );
+    if active {
+        let mut bar = r.rect.shrink2(egui::vec2(9.0, 0.0));
+        bar.min.y = bar.max.y - 3.0;
+        ui.painter().rect_filled(bar, 2, ink);
+    }
+    r
+}
+
+pub(crate) fn single_line(ui: &mut Ui, value: &str, size: f32, color: egui::Color32) {
+    ui.add(egui::Label::new(RichText::new(value).size(size).color(color)).truncate())
+        .on_hover_text(value);
 }
 
 /// Renders an honest empty-state panel for capabilities scheduled in Stages 02–07.
@@ -122,7 +158,7 @@ pub(crate) fn design_system_gallery(
                                 .allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
                             ui.painter()
                                 .rect_filled(swatch, CornerRadius::same(4), color);
-                            ui.label(RichText::new(name).size(12.0).color(palette.text_secondary));
+                            ui.label(RichText::new(name).size(13.0).color(palette.text_secondary));
                         });
                     });
             }
@@ -154,7 +190,7 @@ pub(crate) fn design_system_gallery(
                     ui.label(
                         RichText::new(format!("#{idx:04}"))
                             .monospace()
-                            .size(12.0)
+                            .size(13.0)
                             .color(palette.text_muted),
                     );
                     ui.label(

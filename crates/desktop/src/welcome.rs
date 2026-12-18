@@ -29,11 +29,23 @@ pub(crate) fn service_help(
 }
 
 pub(crate) fn intro(ui: &mut Ui, palette: Palette, lang: Language) {
-    let scale = (ui.available_width() / 320.0).min(1.2);
-    let (area, _) = ui.allocate_exact_size(
-        vec2(ui.available_width(), 210.0 * scale),
-        egui::Sense::hover(),
+    folder_art(ui, palette, ui.available_width(), true);
+    ui.add_space(14.0);
+    ui.label(
+        RichText::new(t(lang, TextKey::WelcomeTitle))
+            .size(30.0)
+            .strong(),
     );
+    ui.label(
+        RichText::new(t(lang, TextKey::WelcomeIntro))
+            .color(palette.text_secondary)
+            .size(16.0),
+    );
+}
+
+pub(crate) fn folder_art(ui: &mut Ui, palette: Palette, width: f32, check: bool) {
+    let scale = (width / 280.0).min(1.2);
+    let (area, _) = ui.allocate_exact_size(vec2(width, 210.0 * scale), egui::Sense::hover());
     let p = ui.painter();
     let point = |x, y| area.center() + vec2(x, y) * scale;
     let block = |x, y, w, h, r, color| {
@@ -87,6 +99,9 @@ pub(crate) fn intro(ui: &mut Ui, palette: Palette, lang: Language) {
         Color32::from_rgb(67, 134, 248),
     );
     block(-61.0, 4.0, 37.0, 5.0, 3, Color32::from_rgb(174, 208, 255));
+    if !check {
+        return;
+    }
     for (r, c) in [(31.0, palette.bg_canvas), (27.0, green)] {
         p.circle_filled(point(73.0, 56.0), r * scale, c);
     }
@@ -94,15 +109,4 @@ pub(crate) fn intro(ui: &mut Ui, palette: Palette, lang: Language) {
         vec![point(61.0, 56.0), point(70.0, 65.0), point(86.0, 47.0)],
         Stroke::new(4.0 * scale, paper),
     ));
-    ui.add_space(14.0);
-    ui.label(
-        RichText::new(t(lang, TextKey::WelcomeTitle))
-            .size(30.0)
-            .strong(),
-    );
-    ui.label(
-        RichText::new(t(lang, TextKey::WelcomeIntro))
-            .color(palette.text_secondary)
-            .size(16.0),
-    );
 }

@@ -141,7 +141,7 @@ pub(crate) fn render_sync_view(
                 status_badge(ui, overall_badge.0, overall_badge.1);
                 ui.add_space(Spacing::SM);
 
-                if sync.roots_paused < sync.roots_total
+                if sync.roots_total.saturating_sub(sync.roots_paused) > 1
                     && ui.button(t(lang, TextKey::SyncPauseAllButton)).clicked()
                 {
                     bridge.send(DaemonCommand::SetSyncPaused {
@@ -150,7 +150,7 @@ pub(crate) fn render_sync_view(
                         paused: true,
                     });
                 }
-                if sync.roots_paused > 0
+                if sync.roots_paused > 1
                     && ui.button(t(lang, TextKey::SyncResumeAllButton)).clicked()
                 {
                     bridge.send(DaemonCommand::SetSyncPaused {
@@ -171,7 +171,7 @@ pub(crate) fn render_sync_view(
         ui.set_width(ui.available_width());
         ui.label(
             RichText::new(t(lang, TextKey::SyncRootsTitle))
-                .size(15.0)
+                .size(18.0)
                 .strong()
                 .color(palette.text_primary),
         );
@@ -185,7 +185,9 @@ pub(crate) fn render_sync_view(
             );
         } else {
             for root in &sync.roots {
-                render_sync_root_row(ui, palette, lang, root, sync, bridge, state);
+                ui.push_id((&root.account_id, &root.root_id), |ui| {
+                    render_sync_root_row(ui, palette, lang, root, sync, bridge, state);
+                });
                 ui.add_space(Spacing::SM);
             }
         }
@@ -202,10 +204,10 @@ pub(crate) fn render_sync_view(
         // 4. Guided Conflict Resolution panel (`SYNC-08`, `T-T03`)
         surface_card(ui, palette, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(
                     RichText::new(t(lang, TextKey::SyncConflictsTitle))
-                        .size(15.0)
+                        .size(18.0)
                         .strong()
                         .color(palette.text_primary),
                 );
@@ -277,7 +279,9 @@ fn render_single_mass_delete_window(
         .collapsible(false)
         .resizable(true)
         .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-        .default_width(540.0)
+        .default_width((ctx.content_rect().width() - 64.0).min(540.0))
+        .max_height((ctx.content_rect().height() - 80.0).max(180.0))
+        .vscroll(true)
         .frame(
             Frame::new()
                 .fill(palette.bg_surface_elevated)
@@ -286,7 +290,7 @@ fn render_single_mass_delete_window(
                 .inner_margin(Margin::same(Spacing::LG as i8)),
         )
         .show(ctx, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 status_badge(ui, t(lang, TextKey::BadgeError), palette.error);
                 ui.add_space(Spacing::SM);
                 ui.label(
@@ -320,7 +324,7 @@ fn render_single_mass_delete_window(
                                 ui.label(
                                     RichText::new(path)
                                         .monospace()
-                                        .size(11.5)
+                                        .size(13.0)
                                         .color(palette.text_secondary),
                                 );
                             }
@@ -330,7 +334,7 @@ fn render_single_mass_delete_window(
                                         "… +{} more",
                                         gate.affected_paths.len() - 100
                                     ))
-                                    .size(11.5)
+                                    .size(13.0)
                                     .color(palette.text_muted),
                                 );
                             }
@@ -342,7 +346,7 @@ fn render_single_mass_delete_window(
             ui.checkbox(checked, t(lang, TextKey::SyncMassDeleteCheckbox));
             ui.add_space(Spacing::MD);
 
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 // Safe default action is always enabled and first.
                 if ui
                     .button(
@@ -470,13 +474,13 @@ fn render_add_sync_root_card(
                 ui.add_space(Spacing::XS);
                 ui.label(
                     RichText::new(t(lang, TextKey::SyncExcludeRulesLabel))
-                        .size(12.0)
+                        .size(13.0)
                         .color(palette.text_secondary),
                 );
                 ui.add(
                     egui::TextEdit::multiline(&mut state.excludes_input)
                         .desired_rows(2)
-                        .desired_width(480.0)
+                        .desired_width(ui.available_width().min(580.0))
                         .hint_text("node_modules/\n*.tmp"),
                 );
             });
@@ -515,13 +519,13 @@ fn render_add_sync_root_card(
                 ui.add_space(Spacing::XS);
                 ui.label(
                     RichText::new(t(lang, TextKey::SyncSelectiveSubtreesLabel))
-                        .size(12.0)
+                        .size(13.0)
                         .color(palette.text_secondary),
                 );
                 ui.add(
                     egui::TextEdit::multiline(&mut state.subtrees_input)
                         .desired_rows(2)
-                        .desired_width(480.0)
+                        .desired_width(ui.available_width().min(580.0))
                         .hint_text("Documents\nProjects/2026"),
                 );
             }
@@ -550,7 +554,12 @@ fn render_add_sync_root_card(
             if ui
                 .add_enabled(
                     can_add,
-                    egui::Button::new(t(lang, TextKey::SyncAddRootButton)),
+                    egui::Button::new(
+                        RichText::new(t(lang, TextKey::SyncAddRootButton))
+                            .color(palette.accent_on_fill),
+                    )
+                    .fill(palette.accent)
+                    .corner_radius(20),
                 )
                 .clicked()
             {
@@ -590,12 +599,27 @@ fn render_sync_root_row(
     let has_conflict = sync.conflicts.iter().any(|c| c.root_id == root.root_id);
 
     Frame::new()
-        .fill(palette.bg_canvas)
-        .stroke(Stroke::new(1.0, palette.border_subtle))
-        .corner_radius(CornerRadius::same(Radius::SM))
-        .inner_margin(Margin::same(Spacing::MD as i8))
+        .fill(palette.bg_surface_elevated)
+        .corner_radius(16)
+        .inner_margin(16)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                crate::icons::paint_icon(ui, crate::icons::IconKind::MyFiles, 30.0, palette.accent);
+                ui.vertical(|ui| {
+                    let folder = std::path::Path::new(&root.local_path)
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or(&root.local_path);
+                    crate::components::single_line(ui, folder, 17.0, palette.text_primary);
+                    crate::components::single_line(
+                        ui,
+                        &root.local_path,
+                        13.0,
+                        palette.text_secondary,
+                    );
+                });
+            });
             ui.horizontal_wrapped(|ui| {
                 let badge = if has_gate {
                     (t(lang, TextKey::BadgeError), palette.error)
@@ -608,12 +632,6 @@ fn render_sync_root_row(
                 };
                 status_badge(ui, badge.0, badge.1);
                 ui.add_space(Spacing::XS);
-                ui.label(
-                    RichText::new(&root.local_path)
-                        .strong()
-                        .size(13.5)
-                        .color(palette.text_primary),
-                );
                 ui.label(
                     RichText::new(format!(
                         "{} · {}: {}",
@@ -628,7 +646,7 @@ fn render_sync_root_row(
                         t(lang, TextKey::SyncTracked),
                         root.tracked_count
                     ))
-                    .size(12.0)
+                    .size(13.0)
                     .color(palette.text_muted),
                 );
             });
@@ -657,57 +675,53 @@ fn render_sync_root_row(
 
             ui.add_space(Spacing::XS);
             let buf = state.edit_buffer_for(root);
-            egui::CollapsingHeader::new(format!(
-                "{} / {}",
-                t(lang, TextKey::SyncModeSelective),
-                t(lang, TextKey::SyncExcludeRulesLabel)
-            ))
-            .id_salt(("root_cfg_editor", &root.root_id))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.radio_value(
-                        &mut buf.mode,
-                        "mirror".to_owned(),
-                        t(lang, TextKey::SyncModeMirror),
-                    );
-                    ui.radio_value(
-                        &mut buf.mode,
-                        "selective".to_owned(),
-                        t(lang, TextKey::SyncModeSelective),
-                    );
-                });
-                if buf.mode == "selective" {
+            egui::CollapsingHeader::new(t(lang, TextKey::FolderRules))
+                .id_salt(("root_cfg_editor", &root.root_id))
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.radio_value(
+                            &mut buf.mode,
+                            "mirror".to_owned(),
+                            t(lang, TextKey::SyncModeMirror),
+                        );
+                        ui.radio_value(
+                            &mut buf.mode,
+                            "selective".to_owned(),
+                            t(lang, TextKey::SyncModeSelective),
+                        );
+                    });
+                    if buf.mode == "selective" {
+                        ui.label(
+                            RichText::new(t(lang, TextKey::SyncSelectiveSubtreesLabel))
+                                .size(13.0)
+                                .color(palette.text_secondary),
+                        );
+                        ui.add(
+                            egui::TextEdit::multiline(&mut buf.subtrees_text)
+                                .desired_rows(2)
+                                .desired_width(ui.available_width().min(580.0)),
+                        );
+                    }
                     ui.label(
-                        RichText::new(t(lang, TextKey::SyncSelectiveSubtreesLabel))
-                            .size(11.5)
+                        RichText::new(t(lang, TextKey::SyncExcludeRulesLabel))
+                            .size(13.0)
                             .color(palette.text_secondary),
                     );
                     ui.add(
-                        egui::TextEdit::multiline(&mut buf.subtrees_text)
+                        egui::TextEdit::multiline(&mut buf.excludes_text)
                             .desired_rows(2)
-                            .desired_width(440.0),
+                            .desired_width(ui.available_width().min(580.0)),
                     );
-                }
-                ui.label(
-                    RichText::new(t(lang, TextKey::SyncExcludeRulesLabel))
-                        .size(11.5)
-                        .color(palette.text_secondary),
-                );
-                ui.add(
-                    egui::TextEdit::multiline(&mut buf.excludes_text)
-                        .desired_rows(2)
-                        .desired_width(440.0),
-                );
-                if ui.button(t(lang, TextKey::SyncSaveConfigButton)).clicked() {
-                    bridge.send(DaemonCommand::UpdateSyncRootConfig {
-                        account_id: root.account_id.clone(),
-                        root_id: root.root_id.clone(),
-                        mode: buf.mode.clone(),
-                        exclude_rules: parse_lines(&buf.excludes_text),
-                        selected_subtrees: parse_lines(&buf.subtrees_text),
-                    });
-                }
-            });
+                    if ui.button(t(lang, TextKey::SyncSaveConfigButton)).clicked() {
+                        bridge.send(DaemonCommand::UpdateSyncRootConfig {
+                            account_id: root.account_id.clone(),
+                            root_id: root.root_id.clone(),
+                            mode: buf.mode.clone(),
+                            exclude_rules: parse_lines(&buf.excludes_text),
+                            selected_subtrees: parse_lines(&buf.subtrees_text),
+                        });
+                    }
+                });
         });
 }
 
@@ -735,7 +749,7 @@ fn render_conflict_card(
                 );
                 ui.label(
                     RichText::new(format!("({})", conflict.reason))
-                        .size(12.0)
+                        .size(13.0)
                         .color(palette.text_muted),
                 );
             });
@@ -749,7 +763,7 @@ fn render_conflict_card(
                     short_hash(&conflict.local_sha256),
                 ))
                 .monospace()
-                .size(11.5)
+                .size(13.0)
                 .color(palette.text_secondary),
             );
             ui.label(
@@ -760,7 +774,7 @@ fn render_conflict_card(
                     short_hash(&conflict.conflict_copy_sha256),
                 ))
                 .monospace()
-                .size(11.5)
+                .size(13.0)
                 .color(palette.text_secondary),
             );
 

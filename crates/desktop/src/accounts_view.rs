@@ -66,11 +66,11 @@ fn render_linked_accounts_card(
 ) {
     surface_card(ui, palette, |ui| {
         ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             paint_icon(ui, IconKind::Accounts, 18.0, palette.accent);
             ui.label(
                 RichText::new(t(lang, TextKey::AccountsLinkedTitle))
-                    .size(15.5)
+                    .size(18.0)
                     .strong()
                     .color(palette.text_primary),
             );
@@ -103,19 +103,43 @@ fn render_account_row(
 ) {
     egui::Frame::new()
         .fill(palette.bg_surface_elevated)
-        .stroke(egui::Stroke::new(1.0, palette.border_subtle))
-        .corner_radius(egui::CornerRadius::same(6))
-        .inner_margin(egui::Margin::same(12))
+        .corner_radius(16)
+        .inner_margin(16)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
-                ui.label(
-                    RichText::new(format!("{}  <{}>", acct.display_name, acct.email))
-                        .size(13.5)
-                        .strong()
-                        .color(palette.text_primary),
+            ui.horizontal(|ui| {
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::Vec2::splat(44.0), egui::Sense::hover());
+                ui.painter()
+                    .circle_filled(rect.center(), 22.0, palette.accent_tint);
+                let initial = acct
+                    .display_name
+                    .chars()
+                    .next()
+                    .or_else(|| acct.email.chars().next())
+                    .unwrap_or('?')
+                    .to_uppercase()
+                    .to_string();
+                ui.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    initial,
+                    egui::FontId::proportional(20.0),
+                    palette.accent,
                 );
-                ui.add_space(Spacing::SM);
+                ui.vertical(|ui| {
+                    if !acct.display_name.is_empty() {
+                        crate::components::single_line(
+                            ui,
+                            &acct.display_name,
+                            17.0,
+                            palette.text_primary,
+                        );
+                    }
+                    crate::components::single_line(ui, &acct.email, 14.0, palette.text_secondary);
+                });
+            });
+            ui.horizontal_wrapped(|ui| {
                 let (badge_label, badge_colors) = match acct.auth_state.as_str() {
                     "authenticated" => (
                         t(lang, TextKey::AccountsStatusAuthenticated),
@@ -128,10 +152,10 @@ fn render_account_row(
                     _ => (t(lang, TextKey::AccountsStatusSignedOut), palette.paused),
                 };
                 status_badge(ui, badge_label, badge_colors);
-                status_badge(
-                    ui,
-                    format_auth_mode_label(&acct.auth_mode, lang),
-                    palette.syncing,
+                ui.label(
+                    RichText::new(format_auth_mode_label(&acct.auth_mode, lang))
+                        .size(13.0)
+                        .color(palette.text_secondary),
                 );
             });
 
@@ -139,7 +163,7 @@ fn render_account_row(
                 ui.add_space(Spacing::XS);
                 ui.label(
                     RichText::new(t(lang, TextKey::AccountsTestingCaveat))
-                        .size(12.0)
+                        .size(13.0)
                         .color(palette.conflict.fg),
                 );
             }
@@ -148,7 +172,7 @@ fn render_account_row(
                 ui.add_space(Spacing::XS);
                 ui.label(
                     RichText::new(&acct.last_auth_error)
-                        .size(12.0)
+                        .size(13.0)
                         .color(palette.error.fg),
                 );
             }
@@ -176,7 +200,7 @@ fn render_account_row_actions(
             ui.checkbox(&mut state.purge_local, t(lang, TextKey::AccountsPurgeLocal));
         });
         ui.add_space(Spacing::XS);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui
                 .button(
                     RichText::new(t(lang, TextKey::AccountsConfirmRemove)).color(palette.error.fg),
@@ -198,7 +222,15 @@ fn render_account_row_actions(
         return;
     }
 
-    if ui.button(t(lang, TextKey::AccountsRemoveButton)).clicked() {
+    if ui
+        .add(
+            egui::Button::new(
+                RichText::new(t(lang, TextKey::AccountsRemoveButton)).color(palette.error.fg),
+            )
+            .frame_when_inactive(false),
+        )
+        .clicked()
+    {
         state.confirming_remove_id = Some(acct.account_id.clone());
         state.revoke_remote = true;
         state.purge_local = false;

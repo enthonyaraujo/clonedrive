@@ -255,3 +255,40 @@ fn paint_settings(painter: &Painter, center: Pos2, radius: f32, stroke: Stroke) 
         );
     }
 }
+
+/// File silhouettes share shape and type colors between activity, grid and list.
+pub(crate) fn document(p: &Painter, rect: Rect, name: &str) {
+    let extension = name
+        .rsplit('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let color = match extension.as_str() {
+        "pdf" | "odp" | "ppt" | "pptx" => Color32::from_rgb(222, 77, 65),
+        "xls" | "xlsx" | "ods" | "csv" => Color32::from_rgb(28, 152, 100),
+        "zip" | "gz" | "tar" | "7z" => Color32::from_rgb(195, 127, 28),
+        "png" | "svg" | "jpg" | "jpeg" | "mp4" | "webp" => Color32::from_rgb(146, 101, 219),
+        _ => Color32::from_rgb(61, 122, 230),
+    };
+    let k = rect.width() / 24.0;
+    let at = |x, y| rect.min + Vec2::new(x, y) * k;
+    p.add(egui::Shape::convex_polygon(
+        vec![
+            at(4., 2.),
+            at(14., 2.),
+            at(20., 8.),
+            at(20., 22.),
+            at(4., 22.),
+        ],
+        color,
+        Stroke::NONE,
+    ));
+    p.add(egui::Shape::convex_polygon(
+        vec![at(14., 2.), at(14., 8.), at(20., 8.)],
+        Color32::from_white_alpha(140),
+        Stroke::NONE,
+    ));
+    for (y, x) in [(12., 17.), (15., 15.), (18., 13.)] {
+        p.line_segment([at(7., y), at(x, y)], Stroke::new(k * 1.35, Color32::WHITE));
+    }
+}

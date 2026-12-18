@@ -81,7 +81,7 @@ fn main() -> Result<()> {
             .with_title("CloneDrive")
             .with_app_id("org.clonedrive.CloneDrive")
             .with_inner_size([1120.0, 720.0])
-            .with_min_inner_size([760.0, 520.0]),
+            .with_min_inner_size([520.0, 420.0]),
         ..eframe::NativeOptions::default()
     };
 
