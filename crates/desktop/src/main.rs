@@ -77,9 +77,16 @@ fn main() -> Result<()> {
         "unknown".to_owned()
     };
 
+    let icon =
+        eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icons/clonedrive.png"))?;
+    let logo = egui::ColorImage::from_rgba_unmultiplied(
+        [icon.width as usize, icon.height as usize],
+        &icon.rgba,
+    );
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("CloneDrive")
+            .with_icon(icon)
             .with_app_id("org.clonedrive.CloneDrive")
             .with_inner_size([1120.0, 720.0])
             .with_min_inner_size([520.0, 420.0]),
@@ -92,6 +99,7 @@ fn main() -> Result<()> {
         Box::new(move |cc| {
             Ok(Box::new(DesktopApp::new(
                 cc,
+                logo,
                 bus_name,
                 process_start,
                 audit_mode,

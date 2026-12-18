@@ -8,7 +8,7 @@ use crate::diagnostics::{
 use crate::files_view::{
     CloudViewKind, FilesViewState, build_ts02_ts04_dataset, render_files_view, render_quota_card,
 };
-use crate::icons::{IconKind, paint_icon};
+use crate::icons::IconKind;
 use crate::sync_view::{SyncViewState, render_mass_delete_modal, render_sync_view};
 use crate::theme::{Palette, ResolvedTheme, Spacing, apply_theme};
 use crate::transfers_view::{
@@ -74,6 +74,7 @@ impl NavView {
 
 /// Root reactive `eframe::App` for `clonedrive-gui`.
 pub(crate) struct DesktopApp {
+    logo: egui::TextureHandle,
     paths: Option<AppPaths>,
     config: AppConfig,
     active_view: NavView,
@@ -101,6 +102,7 @@ impl DesktopApp {
     /// Constructs the reactive desktop shell and connects the background D-Bus bridge.
     pub(crate) fn new(
         cc: &eframe::CreationContext<'_>,
+        logo: egui::ColorImage,
         bus_name: String,
         process_start: Instant,
         audit_mode: AuditMode,
@@ -178,6 +180,9 @@ impl DesktopApp {
         };
 
         Self {
+            logo: cc
+                .egui_ctx
+                .load_texture("clonedrive", logo, egui::TextureOptions::LINEAR),
             paths,
             config,
             active_view,
@@ -260,7 +265,7 @@ impl DesktopApp {
         let palette = self.palette;
         let lang = self.config.language;
         ui.horizontal(|ui| {
-            paint_icon(ui, IconKind::BrandMark, 32.0, palette.accent);
+            ui.image((self.logo.id(), egui::Vec2::splat(32.0)));
             ui.label(
                 RichText::new(t(lang, TextKey::AppTitle)).font(crate::components::heading(ui, 21.)),
             );
@@ -380,7 +385,7 @@ impl DesktopApp {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.add_space(if compact { 4.0 } else { 10.0 });
-            paint_icon(ui, IconKind::BrandMark, 34.0, palette.accent);
+            ui.image((self.logo.id(), egui::Vec2::splat(34.0)));
             if compact {
                 return;
             }

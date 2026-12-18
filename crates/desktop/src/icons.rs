@@ -6,7 +6,6 @@ use egui::{
 /// Original minimalist geometric icons for `clonedrive` (zero proprietary Google assets).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum IconKind {
-    BrandMark,
     Overview,
     MyFiles,
     Shared,
@@ -364,22 +363,6 @@ impl Canvas<'_> {
                 line(&[(2., 14.), (5., 5.), (19., 5.), (22., 14.)]);
                 boxx(2., 13., 20., 7., 2);
                 dot(17., 16.5, 1.1);
-            }
-            IconKind::BrandMark => {
-                self.cloud(x, y, s, k);
-                self.path(
-                    &[
-                        (x - s * 0.19, y),
-                        (x - s * 0.05, y + s * 0.13),
-                        (x + s * 0.205, y - s * 0.14),
-                    ],
-                    s * 0.077,
-                    if self.dark {
-                        c(0x152d52)
-                    } else {
-                        Color32::WHITE
-                    },
-                );
             }
         }
     }

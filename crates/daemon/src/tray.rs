@@ -253,29 +253,12 @@ fn launch_clonedrive_gui() {
     let _ = Command::new("clonedrive-gui").spawn();
 }
 
-/// Minimal original 16x16 ARGB32 geometric badge fallback icon so SNI renders crisply even before
-/// `clonedrive.svg` is installed into `/usr/share/icons/hicolor`.
+/// SNI requires network-order ARGB pixels, rasterized from the launcher SVG.
 fn build_clonedrive_tray_icon_16() -> ksni::Icon {
-    const SIZE: i32 = 16;
-    let mut data = Vec::with_capacity((SIZE * SIZE * 4) as usize);
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let border = x == 1 || x == 14 || y == 1 || y == 14;
-            let inner = (2..=13).contains(&x) && (2..=13).contains(&y);
-            let stripe = inner && ((x + y) == 15 || (x + y) == 16);
-            let (a, r, g, b) = if stripe {
-                (0xFF, 0xFF, 0xFF, 0xFF)
-            } else if inner || border {
-                (0xFF, 0x25, 0x63, 0xEB)
-            } else {
-                (0x00, 0x00, 0x00, 0x00)
-            };
-            data.extend_from_slice(&[a, r, g, b]);
-        }
-    }
+    const PIXELS: &[u8; 16 * 16 * 4] = include_bytes!("../../../assets/icons/clonedrive-16.argb");
     ksni::Icon {
-        width: SIZE,
-        height: SIZE,
-        data,
+        width: 16,
+        height: 16,
+        data: PIXELS.to_vec(),
     }
 }
