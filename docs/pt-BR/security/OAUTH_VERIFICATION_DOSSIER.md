@@ -21,7 +21,7 @@ O CloneDrive adota um modelo de governança OAuth de zero-servidor de propriedad
 
 ---
 
-## 2. Sem Invariante de Nível CASA Pré- Assumido
+## 2. Classificação CASA a ser definida pelo Google
 
 O escopo `https://www.googleapis.com/auth/drive` do Google Drive é classificado pelo Google como um **Âmbito de aplicativo restrito**. Se um cliente 100% do lado do cliente, zero-backend open-source cliente de desktop requer um **Avaliação de segurança de aplicativos em nuvem (CASA)** — e, em caso afirmativo, qual o nível (título 1, nível 2 ou nível 3) aplicável — é determinado **exclusivamente pelo Google Trust e Segurança** durante a revisão formal da verificação do OAuth.
 
@@ -30,7 +30,7 @@ O escopo `https://www.googleapis.com/auth/drive` do Google Drive é classificado
 
 ---
 
-## 3. Dossiê de Verificação Técnica (Pronto para envio opcional do Google)
+## 3. Dossiê técnico para eventual envio ao Google
 
 ### 3.1. Identidade da Aplicativo e Fluxo de Dados do Cliente Puro
 

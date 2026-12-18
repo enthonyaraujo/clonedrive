@@ -48,9 +48,9 @@ O `resilience_fault_injection_soak_24h` otimizado separado começou no 15:25:18 
 
 ---
 
-## 1. Resumo histórico do portal Go/No-Go (`REL-01`..`REL-06`)
+## 1. Histórico dos critérios de lançamento (`REL-01`..`REL-06`)
 
-| Critério | Obrigação | Artefactos de prova | Veredito |
+| Critério | Obrigação | Artefatos de prova | Veredito |
 |---|---|---|---|
 | **`REL-01`** | Integridade dos dados (16 cenários + `proptest` + `storage_journal` + 24h de molho) | [`docs/audits/SOAK_TEST_REPORT.md`](SOAK_TEST_REPORT.md), `tests/resilience/`, `scripts/run-soak-24h.sh` — 16/16 `TS-01`..`TS-16` PASS, 10,000-case `proptest` PASS, 60s 3 conta embebe (`159` rodadas, `114` TOCTOU corridas, `477` recuperação de falhas, `0` perda de dados, `PRAGMA integrity_check = ok`), Valgrind `0` vazamentos definitivos. | **CONDITIONAL GO** *(Portões automáticos 100% PASS; mantenedor para executar 24h durante a noite `./scripts/run-soak-24h.sh` e sintético Google E2E antes de cortar tag final `v1.0.0` * |
 | **`REL-02`** | Paridade funcional (`33/33` P0 + `24/24` P1 verificada, características simuladas zero) | [`docs/audits/FUNCTIONAL_PARITY.md`](FUNCTIONAL_PARITY.md), [`docs/audits/TRACEABILITY_MATRIX.md`](TRACEABILITY_MATRIX.md), [`CHANGELOG.md`](../CHANGELOG.md) — 33/33 P0 e 24/24 P1 implementados e verificado; Itens P3 (`FM-14`, `SYNC-13`, `SYNC-14`, `LNX-11`) e P2 (`AUTH-08`, `SYNC-04`, `LNX-07`, `LNX-10`) documentados de forma transparente. | **PASS (GO)** |
@@ -61,7 +61,7 @@ O `resilience_fault_injection_soak_24h` otimizado separado começou no 15:25:18 
 
 ---
 
-## 2. Limites de alcance explícito verificados nas notas de lançamento
+## 2. Limites de escopo nas notas de lançamento
 
 Todos os itens não-públicos API ou fora do escopo são transparentes em `CHANGELOG.md` com zero tocos simulados:
 - `FM-14` ( integração privada do Google Photos — não disponível via Drive API v3)
@@ -73,6 +73,6 @@ Todos os itens não-públicos API ou fora do escopo são transparentes em `CHANG
 
 ---
 
-## 3. Porta de Autorização do Mantenedor para corte `v1.0.0`
+## 3. Autorização do mantenedor para publicar a versão `v1.0.0`
 
 O mantenedor autorizou a publicação da versão 1.0.0 ao `enthonyaraujo/clonedrive` em 18 de dezembro.

@@ -3,7 +3,7 @@
 [Original em inglês](../../audits/BENCHMARK_REPORT.md) · [Documentação em português](../README.md)
 
 **Projeto:** CloneDrive (Native Linux Google Drive Client em Rust)
-**Etapa:** 09 — Endurecimento de segurança, teste de imersão e otimização de desempenho
+**Etapa:** 09 — Reforço da segurança, teste de estabilidade e otimização de desempenho
 **Tarefa:** `ETAPA 09 - T9.3`
 **Data:** 2026-12-15
 **Veredicto da porta (`REL-04`):** **PASS — Todos os 9 Benchmarks padronizados (`B-01`..`B-09`), Microbenchmarks de critério, Otimizações de caminho quente seguro e comparação `rclone v1.75.2` verificados no Fedora 45**
@@ -24,7 +24,7 @@
 
 ---
 
-## 2. Otimizações de caminho quente que preservam integridade (Antes vs. Após)
+## 2. Otimizações dos trechos mais executados e impacto na integridade
 
 Cada otimização preservou estritamente todas as invariantes `PERFORMANCE_BASELINE.md` §2 (100% SHA-256/MD5 checksums, SQLite WAL `synchronous=NORMAL/FULL`, 4 fases `storage_journal` + `fsync` + `rename` atômico e 10,000 caso `proptest` oráculo matemático).
 
@@ -36,7 +36,7 @@ Cada otimização preservou estritamente todas as invariantes `PERFORMANCE_BASEL
 
 ---
 
-## 3. Suíte Microbenchmark de Critério (`benchmarks/benches/hot_paths.rs`)
+## 3. Microbenchmarks com Criterion (`benchmarks/benches/hot_paths.rs`)
 
 Executado via `cargo bench -p clonedrive-benchmarks --bench hot_paths -- --warm-up-time 1 --measurement-time 3`:
 
@@ -59,7 +59,7 @@ Executado via `cargo bench -p clonedrive-benchmarks --bench hot_paths -- --warm-
 | **`PERF-04`** | CPU inativa da interface (`clonedrive-gui`) | `~0.0%` (< 0.2%), 0 repintas | **X11: Ticks `0` / 10 s (`0` repintas)**; **Wayland: carrapato `1` / 10 s (~0.01%, repintas `0`)** | **PASS** |
 | **`PERF-05`** | GPU inativo da interface | Perto de zero (frames/s do `0`) | **`idle_repaints = 0`, `spurious_repaints = 0`** na janela Wayland e X11 (10 s) | **PASS** |
 | **`PERF-06`** | Inicialização a frio da GUI | `<= 1.0 s` (`1,000 ms`) | **Wayland mediana `65.0 ms`** (min `50 ms`, max `387 ms`); **X11 mediana `120.0 ms`** (`63–140 ms`); Média das CLI **`3.43 ms`** | **PASS** |
-| **`PERF-07`** | Transferência da RAM e plana | Conexão `>= 90%` / Paridade Rclone | 2 GiB loopback HTTP/1.1 streaming: **Enviar o `252.2 MiB/s`**, **Baixar `370.8 MiB/s`** (com SHA-256 + MD5 + `.part` atómico, plano **`65.3–67.2 MiB` PSS** | **PASS** |
+| **`PERF-07`** | Transferência da RAM e plana | Conexão `>= 90%` / Paridade Rclone | 2 GiB loopback HTTP/1.1 streaming: **Enviar o `252.2 MiB/s`**, **Baixar `370.8 MiB/s`** (com SHA-256 + MD5 + `.part` atômico, plano **`65.3–67.2 MiB` PSS** | **PASS** |
 | **`PERF-08`** | Responsividade à IU sob carga pesada | `>= 60 FPS` (`<= 16.6 ms`) | Rolagem da pasta do item 10,000: **`157.1 FPS`** (`6.37 ms/frame`); 4 transferências simultâneas: **`156.7 FPS`** + `0` repintas pós-completação | **PASS** |
 | **`PERF-09`** | Governança de tampas de cache | Limite `<= 105%` | Verificado em `t62::perf09` e 159-round embebido (`714` duas fases de despejos LRU, fixados/sujo/malas abertas intocadas) | **PASS** |
 | **`PERF-10`** | Tempo de recuperação de crash (100 trabalhos) | `<= 3.0 s` | **`788.05 ms` (`0.79 s`)** recuperando 100 trabalhos ativos + 100 entradas `storage_journal` inacabadas | **PASS** |
@@ -87,7 +87,7 @@ Executado via `./target/release/clonedrived`, `./target/release/clonedrive-gui`,
 
 ---
 
-## 6. Comparação controlada pelo mesmo Host vs. `rclone v1.75.2` (Fedora 45)
+## 6. Comparação na mesma máquina com `rclone v1.75.2` (Fedora 45)
 
 Medido na mesma estação de trabalho do Fedora 45 (`7.3.8-300.fc45.x86_64`):
 

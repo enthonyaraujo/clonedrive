@@ -1,13 +1,13 @@
-# Resiliência, verificação de 16 cenários e relatório de imersão por injeção de falhas (`T9.2` / `REL-01`)
+# Resiliência, verificação de 16 cenários e relatório de teste de estabilidade com injeção de falhas (`T9.2` / `REL-01`)
 
 [Original em inglês](../../audits/SOAK_TEST_REPORT.md) · [Documentação em português](../README.md)
 
 **Projeto:** CloneDrive (Native Linux Google Drive Client em Rust)
-**Etapa:** 09 — Endurecimento de segurança, teste de imersão e otimização de desempenho
+**Etapa:** 09 — Reforço da segurança, teste de estabilidade e otimização de desempenho
 **Tarefa:** `ETAPA 09 - T9.2`
 **Data:** 2026-12-15
 **Ambiente da máquina:** Fedora Linux 45 (`7.3.8-300.fc45.x86_64`), `rustc 1.99.1`, `valgrind-3.28.0`, `/dev/fuse` + `fusermount3`
-**Situação:** **16/16 Cenários obrigatórios PASS + 10,000-caso `proptest` PASS + Alta Intensidade de Injecção por Falha PASS + Valgrind 0 Definite Leaks PASS** *(24 horas wall-clock burn-in arnês e sintético Google E2E pendente durante a noite / credenciated execução pré-lançamento — ver § 5)*
+**Situação** — Os 16 cenários obrigatórios, 10 mil casos de `proptest` e o teste curto de injeção de falhas passaram. O Valgrind não identificou vazamentos definitivos. O teste de 24 horas e a validação completa com uma conta de teste do Google seguem pendentes. Consulte a seção 5.
 
 ---
 
@@ -16,7 +16,7 @@
 - **16 / 16 Cenários obrigatórios (`TS-01`..`TS-16`)** verificado ao vivo no `cargo test --workspace` (**137 passado, 0 falhou**).
 - **10,000-Case `proptest` Sync Oracle** (`proptest_10000_cases_sync_oracle_four_mathematical_invariants`) verificado **0 perda de dados local não sincronizada, 100% de idempotência, convergência e contenção de raiz**.
 - **Erro de Resiliência Real Captado e Fixo (`RES-01`):** Correndo o caos do Etapa 09 embeber-se de falhas transientes `429 rateLimitExceeded` expostas que `SyncReconciler::reconcile_root` invocou `DriveChangesPoller::poll_drive_shared` diretamente sem roteamento através `AccountTransferContext::pacer`. Corrigido no `crates/sync-engine/src/reconciler.rs` ao envolver a fase de votação da API de alterações no `ctx.pacer.wait_turn()` / `record_failure()` backoff exponencial + jitter retry (`T-D03`, `TS-11`).
-- **60-Segunda Mancha de Injecção por Falha de Alta Intensidade 3-Account (Lançamento):** Executado **159 rodadas de caos total** (591 uploads, 477 downloads, 114 corridas TOCTOU de carga média, 477 `SIGKILL` `storage_journal` quebras em todas as 4 fases, 474 corrupções limpas/suja de bits, 714 despejos de LRU bifásicos, e 477 `PRAGMA integrity_check` + `PRAGMA foreign_key_check` asserções) com **0 perda de dados**, **0 sobreposições silenciosas**, **`PRAGMA integrity_check = ok`**, **RSS plano delimitado (`19.5 MiB` pico em 3 contas simultâneas + 3 servidores simulados)**.
+- **60-Segunda Mancha de Injeção por Falha de Alta Intensidade 3-Account (Lançamento):** Executado **159 rodadas de caos total** (591 uploads, 477 downloads, 114 corridas TOCTOU de carga média, 477 `SIGKILL` `storage_journal` quebras em todas as 4 fases, 474 corrupções limpas/suja de bits, 714 despejos de LRU bifásicos, e 477 `PRAGMA integrity_check` + `PRAGMA foreign_key_check` asserções) com **0 perda de dados**, **0 sobreposições silenciosas**, **`PRAGMA integrity_check = ok`**, **RSS plano delimitado (`19.5 MiB` pico em 3 contas simultâneas + 3 servidores simulados)**.
 - **Verificação Valgrind Memcheck (`valgrind-3.28.0`):** `181,264` alocs / `181,196` livres (`130.9 MB` alocados), **`definitely lost: 0 bytes in 0 blocks`**, **`indirectly lost: 0 bytes in 0 blocks`**, **`ERROR SUMMARY: 0 errors from 0 contexts`**.
 
 ---
@@ -46,7 +46,7 @@ Verificado programaticamente pelo `tests/resilience/tests/soak_and_matrix.rs::ts
 
 ---
 
-## 3. Resultados de imersão contínua de alta intensidade com injeção de falhas (Lançamento)
+## 3. Resultados do teste de estabilidade com injeção de falhas
 
 Comando executado ao vivo no Fedora 45:
 

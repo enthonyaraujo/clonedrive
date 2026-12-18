@@ -41,7 +41,7 @@ Todas as medições de base do Fedora e os testes de regressão registrarão car
 
 ---
 
-## 2. Invariantes Integridade-sobre-Performance (Não-Negociável)
+## 2. Garantias de integridade durante as medições
 
 Otimizações de desempenho NUNCA devem violar as seguintes invariantes de segurança de dados:
 

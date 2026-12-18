@@ -79,7 +79,7 @@ O [CI no Fedora](https://github.com/enthonyaraujo/clonedrive/actions/runs/503642
 | `SYNC-09` | P0 | Viável por implementação local | `T5.3` (Verificado — `MassDeletionPolicy` >50 / >20% disjuntor + porta durável `TS-12`), `T5.4` (Verificado — GUI modal + CLI `sync confirm-delete` fechado sem verificação por defeito | `sync-engine`, `desktop` | Proteção contra exclusões em massa e testes de confirmação explícitos (`TS-12`, `T-D01`) | Implementação (fase 05) |
 | `SYNC-10` | P0 | Parcialmente viável | `T5.3` (Verificado — Desambiguação determinística do `<stem> (id-<short>).<ext>` irmão `TS-04`) | `sync-engine`, `storage` | Desambiguação dupla do `file_id` (`TS-04`) | Implementação (fase 05) |
 | `SYNC-11` | P0 | Viável por implementação local | `T5.3` (Verificado — `AtomicStagingWriter` + idempotência de reiniciar `TS-07`), `T6.1` (Verificado — `storage_journal` + `recover_storage_state_full()` de 4 fases em todos os pontos `SIGKILL`, `TS-07`/`TS-09`/`TS-13`) | `storage`, `sync-engine` | Recuperação de `storage_journal` + `SIGKILL` (`TS-07`) | Implementação (Stage 06) |
-| `SYNC-12` | P1 | Viável por implementação local | `T5.2` (Verificado — `full_reconcile_drive` cura de deriva atómica sem cross-drive clobbering) | `sync-engine` | Teste periódico de deriva de reconciliação total | Implementação (fase 05) |
+| `SYNC-12` | P1 | Viável por implementação local | `T5.2` (Verificado — `full_reconcile_drive` cura de deriva atômica sem cross-drive clobbering) | `sync-engine` | Teste periódico de deriva de reconciliação total | Implementação (fase 05) |
 | `SYNC-13` | P3 | Limitado ou indisponível | `T10.3` (Documentado em `CHANGELOG.md` e `RELEASE_READINESS_v1.0.0.md`) | Docs | Documentos transparentes; nunca falsificado | Fora de alcance (A API privada — Documentado) |
 | `SYNC-14` | P3 | Limitado ou indisponível | `T10.3` (Documentado em `CHANGELOG.md` e `RELEASE_READINESS_v1.0.0.md`) | Docs | Documentos transparentes; Apenas para leitura `contentRestrictions` | Fora de alcance (A API privada — Documentado) |
 
@@ -89,7 +89,7 @@ O [CI no Fedora](https://github.com/enthonyaraujo/clonedrive/actions/runs/503642
 |---|---|---|---|---|---|---|
 | `XFER-01` | P0 | Viável por implementação local | `T4.2` (Verificado — semáforos globais e por conta + ordenação de prioridades de 4 pistas) | `transfer-engine` | Semaphore global/por conta testes de concordância | Implementação (Stage 04) |
 | `XFER-02` | P0 | Viável pela API pública | `T4.2` (Verificado — 256 KiB alinhado resumido `308`, renovação `410`, `H-02` HTTP/1.1 alternar, 2 GiB plana RSS) | `transfer-engine`, `drive-api` | 256 KiB alinhados `308` + HTTP/1.1 alternar (`TS-01`, `TS-06`) | Implementação (Stage 04) |
-| `XFER-03` | P0 | Viável pela API pública | `T4.2` (Verificado — Recuperação de gota HTTP `Range` `206` + 2 GiB plano RSS estágio atômico `.part`) | `transfer-engine`, `drive-api` | Currículo de transferência da gama + `.part` atómico (`TS-01`, `TS-06`) | Implementação (Stage 04) |
+| `XFER-03` | P0 | Viável pela API pública | `T4.2` (Verificado — Recuperação de gota HTTP `Range` `206` + 2 GiB plano RSS estágio atômico `.part`) | `transfer-engine`, `drive-api` | Currículo de transferência da gama + `.part` atômico (`TS-01`, `TS-06`) | Implementação (Stage 04) |
 | `XFER-04` | P0 | Viável por implementação local | `T4.1` (Verificado — SQLite `transfer_jobs` v3 + `recover_transfer_queue_on_boot` 100 trabalhos) | `storage`, `transfer-engine` | Reiniciar a recuperação da fila (`TS-07`, `PERF-10`) | Implementação (Stage 04) |
 | `XFER-05` | P0 | Viável por implementação local | `T4.2` (Verificado — `CancellationToken` abortar), `T4.3` (Verificado — Loteamento de sinal `org.clonedrive.Transfers1` `<= 10 Hz` + Visão de transferências GUI + CLI) | `transfer-engine`, `ipc`, `desktop` | Cancelamento + <= 10 Hz D-Bus testes de progresso | Implementação (Stage 04) |
 | `XFER-06` | P1 | Viável por implementação local | `T4.2` (Verificado — `BandwidthLimiter`), `T4.3` ao vivo (Verificado — GUI e CLI vivo O `transfers limit` persistiu no `config.toml`) | `transfer-engine`, `desktop`, `cli` | Testes de estrangulamento da largura de banda | Implementação (Stage 04) |
@@ -116,7 +116,7 @@ O [CI no Fedora](https://github.com/enthonyaraujo/clonedrive/actions/runs/503642
 | Identificador do pedido | Prioridade | Classificação de viabilidade | Tarefa( s) Trello | Crate(s) primário(s) | Verificação | Situação |
 |---|---|---|---|---|---|---|
 | `LNX-01` | P0 | Parcialmente viável | `T1.4` (Verificado Wayland e X11 + `H-03`), `T3.3` (10k FPS), `T8.4` (Verificado — Fedora 45 GNOME 51.2 Wayland `86 ms` e X11 `101 ms` `0` repintas espúrias + XDG Portal ao vivo `color-scheme` no `DE_COMPATIBILITY.md`; KDE/Xfce rastreou honestamente para a matriz VM da Etapa 10) | `desktop`, `docs` | Fumo Wayland e X11 + repintação de 0- idle + `DE_COMPATIBILITY.md` | Implementação (Stage 08) — Fedora 45 GNOME Verificado) |
-| `LNX-02` | P0 | Viável por implementação local | `T1.3` (Baseline verificada), `T8.1` (Verificado — `packaging/systemd/clonedrived.service` `systemd-analyze verify` PASS, ativação D-Bus `org.clonedrive.Daemon1.service`, `AutostartManager` `systemd --user` + Retrocesso XDG, Configurações GUI e CLI `autostart`) | `daemon`, `core`, `desktop`, `cli`, `packaging` | Testes de arranque automático sem interface gráfica do `systemd --user` (`cli_desktop_t81`) | Implementação (Stage 08) |
+| `LNX-02` | P0 | Viável por implementação local | `T1.3` (Baseline verificada), `T8.1` (Verificado — `packaging/systemd/clonedrived.service` `systemd-analyze verify` PASS, ativação D-Bus `org.clonedrive.Daemon1.service`, `AutostartManager` `systemd --user` + Retrocesso XDG, Configurações GUI e CLI `autostart`) | `daemon`, `core`, `desktop`, `cli`, `packaging` | Testes de inicialização automático sem interface gráfica do `systemd --user` (`cli_desktop_t81`) | Implementação (Stage 08) |
 | `LNX-03` | P0 | Viável por implementação local | `T1.3` (Verificado) | `ipc`, `daemon`, `desktop`, `cli` | Testes de contrato `zbus` sessão D-Bus | Implementação (fase 01) |
 | `LNX-04` | P1 | Viável por implementação local | `T8.2` (Verificado — Puro-Rust `org.freedesktop.Notifications` `NotificationCenter` com redação secreta, EN/PT-BR, dedupagem de arrefecimento, entrega ao vivo do Fedora 45 GNOME) | `daemon` | Verificação das notificações no ambiente de trabalho (`desktop_notify_tray_t82`) | Implementação (Stage 08) |
 | `LNX-05` | P1 | Parcialmente viável | `T8.2` (Verificado — Bandeja opcional `ksni` SNI com detecção do observador, menu rápido, Fedora 45 SNI ao vivo desova/refresca/desligamento + desativada limpa/degradação do observador) | `daemon` | Tabuleiro `ksni` SNI + ensaios de degradação limpos (`desktop_notify_tray_t82`) | Implementação (Stage 08) |
@@ -156,13 +156,13 @@ O [CI no Fedora](https://github.com/enthonyaraujo/clonedrive/actions/runs/503642
 | `T-D06` | Exportar bomba / RAM exaustão na exportação de espaço de trabalho | `T3.2` (Verificado — transmissão `.part` para o disco + `max_bytes` teste cap) | `T9.1` (**PASS** — `F-03` 64 KiB `.gdoc` lia a tampa adicionada) |
 | `T-E01` | Caixas transitivas vulneráveis / cadeia de abastecimento | `T1.1` (Verificado), `T10.2` | `T9.1` (**PASS** — 0 CVEs, `cargo-deny` limpo, `ignore = []`) |
 | `T-E02` | Código inseguro / corrupção de memória | `T1.1` (Verificado — `#![forbid(unsafe_code)]`) | `T9.1` (**PASS** — 0 `unsafe` no espaço de trabalho + PIE/Full RELRO/NX ELF) |
-| `T-E03` | Injecção de shell no lançamento do navegador / Threads `.gdoc` | `T2.1` (Verificado — `open::that_detached` + HTTPS host allowlist), `T3.2` (Verificado — `validate_workspace_web_url` allowlist), `T7.2` (Verificado — FUSE stub `parse_and_validate_workspace_stub`) | `T9.1` (**PASS** — Metacaracteres de shell sem espaço `F-02` bloqueados) |
+| `T-E03` | Injeção de shell no lançamento do navegador / Threads `.gdoc` | `T2.1` (Verificado — `open::that_detached` + HTTPS host allowlist), `T3.2` (Verificado — `validate_workspace_web_url` allowlist), `T7.2` (Verificado — FUSE stub `parse_and_validate_workspace_stub`) | `T9.1` (**PASS** — Metacaracteres de shell sem espaço `F-02` bloqueados) |
 
 * (Total de ameaças STRIDE mapeadas: 24/24 verificadas no `docs/security/SECURITY_AUDIT_REPORT.md`.)*
 
 ---
 
-## 3. Alvos de desempenho (`PERF-01`..`PERF-10`) e portas de liberação (`REL-01`..`REL-06`)
+## 3. Alvos de desempenho (`PERF-01`..`PERF-10`) e critérios de lançamento (`REL-01`..`REL-06`)
 
 | ID | Descrição | Tarefas de Verificação Antecipada | Tarefa do Portão Final |
 |---|---|---|---|
@@ -189,7 +189,7 @@ O [CI no Fedora](https://github.com/enthonyaraujo/clonedrive/actions/runs/503642
 | :--- | :--- | :--- |
 | `LNX-01`, `XFER-05`, `XFER-06`, `SYNC-02` | Visão geral nativa inclui a fila de transferência existente e controles de largura de banda. Contas e configurações compartilham um destino. Navegação de arquivos, diálogos de segurança sincronizados e a bandeja nativa mantêm seus manipuladores existentes. | Formatação, verificação de espaço de trabalho, Clippy rigoroso, criação de desktop e ambas as auditorias de dependência passaram. O aplicativo foi lançado sob Wayland e XWayland. A execução do espaço de trabalho local passou por 126 testes e atingiu oito falhas de permissão de montagem do FUSE. |
 
-## Primeira navegação de lançamento e conta (2026-12-18, local v1.0.0)
+## Primeiro acesso e navegação entre contas (2026-12-18, local v1.0.0)
 
 | Âmbito de aplicativo | Implementação | Verificação |
 | :--- | :--- | :--- |
@@ -213,7 +213,7 @@ A autorização do Google ao vivo, a sincronização com uma conta real e o logi
 
 Formatação, verificação de espaço de trabalho bloqueado, Clippy rigoroso, Cargo Audit e Cargo Deny passou. A auditoria relatou três avisos de manutenção permitidos. O espaço de trabalho bloqueado executado com dois threads de teste passou 140 testes, falhou oito caixas de montagem FUSE com `Operation not permitted` e uma afirmação de desligamento loopback OAuth, e ignorou o opt-in de 24 horas. A suíte STRIDE serial isolada passou então todos os dez testes, incluindo loopback. O núcleo focado e execução desktop passaram 26 testes. A primeira amostra interativa de Wayland contou três quadros não solicitados. Uma repetição mediu zero quadros não solicitados em ambas as infra- estruturas, com entrada de ponteiro no Wayland. RPM build IDs correspondeu aos três executáveis otimizados, e os executáveis DEB e Arch corresponderam bytes para bytes. Todos os cheques de encomenda passaram.
 
-## Controlos de área de transferência e janelas nativas (2026-12-18)
+## Controles de área de transferência e janelas nativas (2026-12-18)
 
 - `LNX-01`, `AUTH-07` — Activar a integração com a área de transferência de e- frame e um menu de contexto Colar localizado em ambas as credenciais. X11 e suporte compositors Wayland manter suas decorações de janela. O alternativa do cliente Wayland usa o Adwaita e consulta o portal de desktop para o layout de aparência e botão.
 - Uma sessão Xwayland separada e enraizada entregou Ctrl+V com dois valores sintéticos para a aplicativo otimizada. O ID estava visível, o segredo ficou mascarado e o botão do navegador ficou ativado. Nenhuma troca OAuth foi iniciada. A suíte passou por 11/11, incluindo pasta focada, tanto autônoma quanto serialmente em um ônibus privado. A execução de espaço de trabalho concorrente atingiu uma asserção ociosa intermitente e oito falhas de montagem do FUSE. Testes de fumaça nativos abriram ambas as infra-estruturas, com entrada de ponteiro e alguns extra redesenhar em Wayland. O posicionamento exato da barra de título em desktops permanece não verificado.
@@ -225,7 +225,7 @@ Formatação, verificação de espaço de trabalho bloqueado, Clippy rigoroso, C
 - Uma construção de desenvolvimento isolada com instantâneos sintéticos exercitou todos os oito destinos, quatro guias de configurações, nomes longos, ambos os temas, modos de lista / grade e detalhes colocação em larguras de 520 a 1920 pixels lógicos. As imagens no diretório de pacotes locais são ilustrativas. Nenhuma conta de produção, atividade real do Google ou configurações do usuário foram usadas para essas capturas.
 - Formatação, verificação all-target, Clippy rigoroso, compilação otimizada, auditoria (quatro avisos permitidos) e negação aprovada. A suíte de espaço de trabalho passou por 143 testes, incluindo todos os 12 testes de desktop. Oito testes de montagem nativos falharam com o `fusermount3: mount failed: Operation not permitted` em t71–t74. O banho de 24 horas foi ignorado.
 - Testes de fumaça abriram o cliente otimizado no X11 e Wayland com perfis temporários. A tela de inicialização desconectada registrou duas e uma repintas extras, respectivamente, nas amostras ociosas de quatro segundos. O teste de renderização em processo de quatro transferências passou por suas afirmações de taxa de quadros e ociosas. Os benchmarks mais longos na tela foram cronometrados nesta sessão. Uma execução Xwayland de oito quadros gravou 1.2 FPS e zero repintas extras em 1.5 segundos após a conclusão. A corrida de Wayland também teve tempo. A taxa de quadros nativas em uma área de trabalho não oculta permanece não verificada.
-- Os manifestos SHA-256 verificados para todos os três pacotes locais, compararam o byte DEB e os executáveis Arch para byte e combinaram os IDs de compilação RPM com os binários de lançamento. Os artefactos locais estão sob o `dist/1.0.0-redesign-20261218/`. Nenhuma instalação ou publicação foi realizada.
+- Os manifestos SHA-256 verificados para todos os três pacotes locais, compararam o byte DEB e os executáveis Arch para byte e combinaram os IDs de compilação RPM com os binários de lançamento. Os artefatos locais estão sob o `dist/1.0.0-redesign-20261218/`. Nenhuma instalação ou publicação foi realizada.
 
 ## Confirmação da remoção da conta (2026-12-18)
 

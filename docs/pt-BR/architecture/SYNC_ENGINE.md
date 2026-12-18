@@ -22,14 +22,14 @@
    - O `SyncPathGuard` obriga a higienização determinística remota de nomes de arquivo, contenção canônica de raiz, iterativa (não-recursiva) traversal diretório suportando 50+ níveis aninhados (`TS-03`), validação por segmento `symlink_metadata` e abertura de arquivos `libc::O_NOFOLLOW` forçados ao kernel — as conexões simbólicas que apontam para fora da raiz de sincronização (por exemplo, `/etc/shadow`, `~/.ssh`) nunca são seguidas.
 3. **Per-Drive Muda API v3 e Polling Adaptive (`T5.2`, `SYNC-03`, `SYNC-04`, `FM-10`, `SYNC-12`):**
    - `DriveChangesPoller` mantém linhas `change_cursors` isoladas para `"my_drive"` e cada unidade compartilhada ativada (`supportsAllDrives=true`, `includeItemsFromAllDrives=true`, `includeRemoved=true`).
-   - Cada página do `changes.list` compromete todos os upserts do `remote_nodes`, as deleções do `removed=true` e o `startPageToken` atualizado dentro **uma transacção WAL atómica durável (`apply_changes_page_atomic`)** — O `startPageToken` nunca avança antes da durabilidade da página ser garantida.
+   - Cada página do `changes.list` compromete todos os upserts do `remote_nodes`, as deleções do `removed=true` e o `startPageToken` atualizado dentro **uma transação WAL atômica durável (`apply_changes_page_atomic`)** — O `startPageToken` nunca avança antes da durabilidade da página ser garantida.
    - Distingue corretamente o `removed=true` (reclamação de acesso / exclusão permanente) do `file.trashed=true` (metais de lixeira preservados).
    - O `pageToken` expirado (`410 Gone` / `invalidPageToken`) ativa automaticamente a deriva de cura `full_reconcile_drive` de unidade única sem tocar em outras unidades.
    - O `AdaptivePollScheduler` adapta-se entre os intervalos ativos do `30–60 s` e inativos do `2–5 min` com gatilhos instantâneos (reconectar rede, despertar do sistema, foco de UI, sincronização manual) e auditorias completas periódicas (`SYNC-12`). Por `SYNC-04`, os webhooks push (`changes.watch`) são intencionalmente omitidos porque requerem um servidor HTTPS público intermediário proibido pela nossa arquitetura direta para o Google.
 
 ---
 
-## 2. Defesa de conflitos não-atómica de dois estágios (`T-T03`, `TS-05`)
+## 2. Proteção contra conflitos em duas etapas não atômicas (`T-T03`, `TS-05`)
 
 Como a API v3 do Google Drive não impõe pré-condições do `If-Match` no lado do servidor em uploads de mídia reutilizáveis, uma verificação `headRevisionId` do pré-voo sozinho deixa uma janela TOCTOU não atômico durante o upload. O `upload_with_two_stage_conflict_defense` obriga duas etapas de defesa obrigatórias:
 
@@ -43,7 +43,7 @@ Como a API v3 do Google Drive não impõe pré-condições do `If-Match` no lado
 
 ---
 
-## 3. Sincronização Seletiva, Desambiguação Duplicada, Disjuntor Só de Lixeira e Deleção em Massa
+## 3. Sincronização seletiva, nomes duplicados, lixeira e proteção contra exclusões em massa
 
 - **Sincronização Seletiva de Sub- Árvores (`SYNC-02`):** Desmarcando uma pasta no `SyncMode::Selective` emite `SyncAction::DeselectLocalOnly` para arquivos locais não modificados, excluindo APENAS a cópia local e **nunca** Chamando o `trash_file` remotamente. Se um arquivo desselecionado tiver edições locais não sincronizadas, essas edições serão enviadas primeiro em vez de descartadas.
 - **Duplicar irmãos remotos (`SYNC-10`, `T-T06`, `TS-04`):** Os irmãos que compartilham o mesmo `(parent_id, name)` higienizado são materializados deterministicamente como `<stem> (id-<short>).<ext>` ancorados no `file_id`.

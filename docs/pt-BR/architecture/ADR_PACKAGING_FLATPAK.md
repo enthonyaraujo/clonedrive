@@ -37,11 +37,11 @@ AppImage empacota binários e bibliotecas compartilhadas em uma imagem squashfs 
 | **Integração de Stub MIME e `.gdoc`** | Registrar `shared-mime-info` XML (`clonedrive-workspace.xml`) e `WorkspaceOpener.desktop` requer extrair arquivos do AppImage para `~/.local/share/mime/` e reescrever `Exec=` para o caminho atual `.AppImage`. | Manipulação de duplo-clique do `.gdoc` frágil (`VFS-07`). |
 | **Ergonomia Multibinária** | O CloneDrive envia 3 binários coordenados (`clonedrived`, `clonedrive-gui`, `clonedrive-cli`) mais completações de conchas; AppImage é otimizado para aplicativos GUI de ponto único. | Invocação estranha da CLI (`CloneDrive.AppImage --cli ...`). |
 
-**Veredito (`LNX-10`):** AppImage é tecnicamente possível apenas com UX degradado (extracção manual de desktop/MIME/unidades sistematizadas e nenhuma garantia aninhada-FUSE). Pacotes nativos de RPM, DEB e AUR oferecem segurança mais limpa, compatibilidade `glibc`/Mesa nativa e sobrecarga zero FUSE em FUSE.
+**Veredito (`LNX-10`):** AppImage é tecnicamente possível apenas com UX degradado (extração manual de desktop/MIME/unidades sistematizadas e nenhuma garantia aninhada-FUSE). Pacotes nativos de RPM, DEB e AUR oferecem segurança mais limpa, compatibilidade `glibc`/Mesa nativa e sobrecarga zero FUSE em FUSE.
 
 ---
 
-## 4. Decisão formal de arquitectura sobre o Flatpak (`LNX-11`)
+## 4. Decisão formal de arquitetura sobre o Flatpak (`LNX-11`)
 
 Flatpak executa aplicativos dentro de uma sandbox de espaço de nomes Linux sem privilégios (`bubblewrap`) com o `PR_SET_NO_NEW_PRIVS` ativado incondicionalmente. Isso cria barreiras de nível de kernel rígido para a arquitetura central do CloneDrive:
 

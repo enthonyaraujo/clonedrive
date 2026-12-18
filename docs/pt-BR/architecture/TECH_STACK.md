@@ -50,7 +50,7 @@ Cada caixa proposta e integração do sistema foram avaliadas em função de sei
 
 ---
 
-## 3. Principais alternativas de comércio e avaliação da arquitetura
+## 3. Alternativas avaliadas e compromissos de arquitetura
 
 ### 3.1. Framework GUI: `egui`/`eframe` vs. Alternativas
 - **`egui`/`eframe` (Selecionado):** Puro Rust, iteração rápida, repintação reativa de idle zero, Wayland e X11 nativo, pegada binária/RAM minúscula, sistema de design personalizado fácil, acoplamento ABI zero C GTK/Qt em distros.
@@ -73,7 +73,7 @@ Cada caixa proposta e integração do sistema foram avaliadas em função de sei
 
 ---
 
-## 4. Regras de Higiene de Dependência
+## 4. Manutenção das dependências
 
 1. **Versões Centralizadas no Espaço de Trabalho:** Todas as dependências de terceiros são declaradas no `[workspace.dependencies]` na raiz do `Cargo.toml` para evitar versões principais duplicadas.
 2. **Bandeiras de Característica Minimais:** Nunca use `tokio = { features = ["full"] }` ou recursos padrão desnecessários (`reqwest` com `default-features = false, features = ["rustls-tls", "json", "stream", "gzip"]`).

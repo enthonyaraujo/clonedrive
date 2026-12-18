@@ -48,9 +48,9 @@ Todos os registros de cache (`write_cache_blob_atomic`) seguem quatro fases dur�
 
 ---
 
-## 3. Reconciliação obrigatória do tempo de arranque (`recover_storage_state_full`)
+## 3. Reconciliação obrigatória na inicialização (`recover_storage_state_full`)
 
-O `AccountRuntime::open` executa o `recover_storage_state_full()` em **cada arranque do servidor** estritamente antes de iniciar a sincronização de trabalhadores, filas de transferência ou montagens do FUSE:
+O `AccountRuntime::open` executa o `recover_storage_state_full()` em **cada inicialização do servidor** estritamente antes de iniciar a sincronização de trabalhadores, filas de transferência ou montagens do FUSE:
 
 1. Reproduz ou devolve todas as linhas do `storage_journal` inacabadas (incluindo o `cache_evict`) interrompidas.
 2. Termina qualquer linha `cache_entries` ainda marcada com `evicting = 1`.

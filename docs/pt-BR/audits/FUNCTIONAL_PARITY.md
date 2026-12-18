@@ -130,7 +130,7 @@
 
 ---
 
-## 3. Estatísticas de Resumo da Paridade Verificadas (66 Capacidades)
+## 3. Resumo da comparação de funcionalidades (66 Capacidades)
 
 | Classificação | Total | P0 | P1 | P2 | P3 |
 |---|---:|---:|---:|---:|---:|

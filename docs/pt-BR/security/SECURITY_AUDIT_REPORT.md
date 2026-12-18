@@ -3,7 +3,7 @@
 [Original em inglês](../../security/SECURITY_AUDIT_REPORT.md) · [Documentação em português](../README.md)
 
 **Projeto:** CloneDrive (Native Linux Google Drive Client em Rust)
-**Etapa:** 09 — Endurecimento de segurança, teste de imersão e otimização de desempenho
+**Etapa:** 09 — Reforço da segurança, teste de estabilidade e otimização de desempenho
 **Tarefa:** `ETAPA 09 - T9.1`
 **Data de auditoria:** 2026-12-15
 **Ambiente da máquina:** Fedora Linux 45 (`7.3.8-300.fc45.x86_64`), `rustc 1.99.1`, `cargo-audit`, `cargo-deny`, `readelf`
@@ -22,20 +22,20 @@ Uma auditoria de segurança formal foi executada em todas as 11 caixas de aplica
 
 ---
 
-## 2. Achados e Remediações de Auditoria
+## 2. Problemas identificados e correções
 
 | Procurar ID | Severidade | Ameaça Ref. | Discovery | Remediação Aplicada | Situação |
 |---|---|---|---|---|---|
 | **`F-01`** | Médio | `T-I01` | `redact_secrets()` esfregado `ya29.`, `1//`, `Bearer`, e chaveado `client_secret=...`, mas não redigiu não-keyed autônomo `GOCSPX-...` Google OAuth cliente secreto literais se emitido sem um prefixo de chave. | Adicionado caso-insensível autônomo `gocspx-` prefixo esfregando no `crates/core/src/logging.rs` e adicionado à prova de regressão no `stride_t_i01_trace_redaction_covers_all_token_and_secret_patterns`. | **Correcção e Verificada** |
 | **`F-02`** | Médio | `T-E03` | `validate_drive_web_url()` espaços rejeitados e caracteres de controle, mas não permitidos metacaracteres shell/quota (`;`, `$()`, `` ` ``, `\|`, `<`, `>`, `"`, `'`, `\`) in paths/queries of `.gdoc` stubs (e.g. `https://docs.google.com/d/1;id`). | `validate_drive_web_url()` apertado no `crates/core/src/sanitize.rs` para rejeitar todos os metacaracteres shell/quota, mantendo os parâmetros de consulta válidos do Google OAuth e Drive/Docs (`?`, `&`, `=`, `+`, `%`, `/`, `-`, `_`, `.`, `:`, `~`, `#`). | **Correcção e Verificada** |
 | **`F-03`** | Baixo | `T-D06` / `T-E03` | `clonedrive-cli open-stub` chamado `fs::read(path)` não ligado ao abrir arquivos não confiáveis `.gdoc`/`.gsheet`. | Thread limitado lido no `crates/cli/src/desktop_cmd.rs` através do `File::take(64 KiB + 1)` rejeitando cargas úteis superdimensionadas de forma limpa antes da análise JSON. | **Correcção e Verificada** |
-| **`F-04`** | Médio | `T-S03` | O `parse_strict_https()` no `crates/auth/src/config.rs` verificou o `https://` e a máquina não vazia, mas não rejeitou URLs que carregam o utilizadorincorporado (`https://user:pass@host/...`). | Atualizado `parse_strict_https()` para rejeitar `username()` não-vazio ou `password().is_some()`, correspondente `DriveEndpoints::validate_outbound_url()`. | **Correcção e Verificada** |
+| **`F-04`** | Médio | `T-S03` | O `parse_strict_https()` no `crates/auth/src/config.rs` verificou o `https://` e a máquina não vazia, mas não rejeitou URLs que carregam o usuárioincorporado (`https://user:pass@host/...`). | Atualizado `parse_strict_https()` para rejeitar `username()` não-vazio ou `password().is_some()`, correspondente `DriveEndpoints::validate_outbound_url()`. | **Correcção e Verificada** |
 | **`F-05`** | Informação | `T-E01` | `cargo audit` relatou 3 avisos `unmaintained` a montante (`RUSTSEC-2026-0370`/`0371`/`0372`: `zvariant`/`zvariant_derive 5.15.1`, `zbus_names 4.3.5` puxados transitivamente por `ksni 0.3.9` / `oo7 0.7.3`). Zero vulnerabilidades conhecidas. | Gravado honestamente sem adicionar o `deny.toml` ignora; monitore as atualizações do `ksni`/`oo7` para o `zbus 6` / `zgvariant 2`. | **Aceitado (Info — 0 CVEs)** |
 | **`F-06`** | Informação | Endurecimento do ELF | O padrão `cargo build --release` não emite canários C `__stack_chk_fail` em dependências de C agrupadas (`libsqlite3-sys`, `aws-lc-sys`) sem a distribuição `%build_cflags`. Todo o código Rust do espaço de trabalho obriga `#![forbid(unsafe_code)]`. | Documentado para o estágio 10 RPM/DEB empacotamento para passar Fedora `%build_cflags` (`-fstack-protector-strong -D_FORTIFY_SOURCE=3`) para `cc` builds. | **Rastreado (Stage 10 Empacotamento)** |
 
 ---
 
-## 3. Matriz de verificação completa da ameaça de STRIDE (24 / 24)
+## 3. Verificação das ameaças STRIDE (24 / 24)
 
 | ID da ameaça | Categoria | Severidade | Verificação automática / Prova de código | Veredito |
 |---|---|---|---|---|
@@ -66,7 +66,7 @@ Uma auditoria de segurança formal foi executada em todas as 11 caixas de aplica
 
 ---
 
-## 4. Inspeção de Endurecimento Binário ELF compilada
+## 4. Inspeção dos mecanismos de segurança dos binários ELF
 
 Inspeccionado no `target/release/{clonedrived,clonedrive-gui,clonedrive-cli}` construído no Fedora 45 (`rustc 1.99.1`) usando `file`, `readelf -h/-lW/-d`, `nm -D` e `strings`:
 
@@ -78,7 +78,7 @@ Inspeccionado no `target/release/{clonedrived,clonedrive-gui,clonedrive-cli}` co
 
 ---
 
-## 5. Supply Chain Audit Resumo de Saída
+## 5. Resumo da auditoria das dependências
 
 - **`cargo audit`** (611 crates com versões fixadas, avisos DB 1,650 da RustSec): **0 vulnerabilidades**, 3 avisos transitivos não conservados permitidos (`zbus_names 4.3.5`, `zvariant 5.15.1`, `zvariant_derive 5.15.1`).
 - **`cargo deny --locked check`**: **`advisories ok, bans ok, licenses ok, sources ok`**.

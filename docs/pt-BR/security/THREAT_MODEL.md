@@ -9,7 +9,7 @@
 
 ---
 
-## 1. Postura de segurança e Invariantes de tempo de projeto
+## 1. Princípios de segurança definidos no projeto
 
 Segurança e integridade de dados são invariantes arquitetônicos fundamentais, nunca pós-hoc patches:
 - **Servidores Intermediários Zero:** Arquivos de usuário e tokens OAuth NUNCA transitam por qualquer servidor proxy controlado pelo desenvolvedor ou por terceiros.
@@ -19,7 +19,7 @@ Segurança e integridade de dados são invariantes arquitetônicos fundamentais,
 
 ---
 
-## 2. Limites de ativos e confiança protegidos
+## 2. Ativos protegidos e limites de confiança
 
 ### 2.1. Ativo Crítico
 1. **Arquivos de usuário (Local e Cloud):** Confidencialidade, integridade e disponibilidade de documentos pessoais/empresas em todas as contas.
@@ -60,7 +60,7 @@ flowchart LR
 
 ---
 
-## 3. Catálogo de Ameaças E Mitigações Obrigatórias STRIDE
+## 3. Ameaças STRIDE e medidas de proteção obrigatórias
 
 ### 3.1. Spoofing (Autenticação e Identidade)
 
@@ -92,7 +92,7 @@ flowchart LR
 | ID | Ameaça | Severidade | Mitigação obrigatória |
 |---|---|---|---|
 | **T-I01** | **OAuth Tokens / Segredos do Cliente Vazamento em Logs ou Crash Dumps** | Crítico | Quebrar os segredos no `secrecy::SecretString` (`zeroize` na gota). Implementar uma camada de redação `tracing` personalizada que tira `Authorization`, `Bearer`, `access_token`, `refresh_token`, `client_secret` e OAuth strings de consulta de retorno de chamadas (`code=`, `state=`) em todos os níveis de log, incluindo `TRACE`. |
-| **T-I02** | **Armazenamento de Token de Texto Simples no Disco** | Crítico | Salvar todos os símbolos estritamente no Secret Service (`oo7`). Se o Secret Service não estiver disponível (por exemplo, servidor sem interface gráfica sem daemon de keyring), recuse o retorno silencioso do texto simples e requeira explicitamente a ação do usuário / portal criptografado ou falhe fechado. |
+| **T-I02** | **Armazenamento de Token de Texto Simples no Disco** | Crítico | Salvar todos os símbolos estritamente no Secret Service (`oo7`). Se o Secret Service não estiver disponível (por exemplo, serviço em segundo plano sem daemon de keyring), recuse o retorno silencioso do texto simples e requeira explicitamente a ação do usuário / portal criptografado ou falhe fechado. |
 | **T-I03** | **Fuga de Dados de Conta Cruzada** | Alta | Por conta estrita SQLite DB, por conta diretório de cache (`0700`), por conta diretório de montagem, por conta provedor de HTTP `reqwest::Client` / token e `account_id` explícito scoping em cada caminho de objeto D-Bus. |
 | **T-I04** | **Outros usuários locais lendo arquivos ou metadados em cache** | Médio | Crie todos os diretórios de configuração, estado, cache, tempo de execução e FUSE com permissões `0700` (e FUSE montados sem `allow_other` por padrão). |
 | **T-I05** | **Arquivo Compartilhado Malicioso (`cannotDownloadAbusiveFile`)** | Médio | Nunca defina automaticamente o `acknowledgeAbuse=true`. Surface Aviso de malware do Google explicitamente e requerem op-in deliberado usuário por arquivo. |
@@ -114,11 +114,11 @@ flowchart LR
 |---|---|---|---|
 | **T-E01** | **Plataforma Transitiva Transitiva Comprometida Rust / Dependença Vulnerável** | Alta | Pin `Cargo.lock`, faça vigorar `cargo-audit` e `cargo-deny` em CI em cada PR, minimize a contagem de engradados e as bandeiras de recursos, gere CycloneDX/SPDX SBOM para lançamentos. |
 | **T-E02** | **Código Inseguro / Corrupção de Memória** | Médio | Espaço de trabalho `#![forbid(unsafe_code)]` em todas as caixas de aplicativos (exceção isolada somente se estritamente necessário para embalagens de baixo nível de Linux syscall no `storage`/`filesystem`, cada justificado e auditado). |
-| **T-E03** | **Injecção de Shell via lançamento do navegador ou `.gdoc` Stub Open** | Alta | O Validate `webViewLink` começa estritamente com `https://docs.google.com/` ou `https://drive.google.com/` (ou lista de allowlists de host validadas do `https://` Drive) antes de passar através do `open` / XDG Portal (`OpenURI`), nunca interpolando em uma cadeia de shell. |
+| **T-E03** | **Injeção de Shell via lançamento do navegador ou `.gdoc` Stub Open** | Alta | O Validate `webViewLink` começa estritamente com `https://docs.google.com/` ou `https://drive.google.com/` (ou lista de allowlists de host validadas do `https://` Drive) antes de passar através do `open` / XDG Portal (`OpenURI`), nunca interpolando em uma cadeia de shell. |
 
 ---
 
-## 4. Lista de verificação de prontidão de avaliação do Google OAuth
+## 4. Preparação para a avaliação do Google OAuth
 
 Antes de qualquer lançamento público distribui pacotes de credenciais padrão OAuth (facultativo Stage 10 track — **Modo pessoal / de teste** e **BYOC** permanecer de primeira classe sem exigir credenciais centralizadas):
 - [ ] **Sem nível de CASA pré-estabelecido:** Envie um dossiê de verificação formal do OAuth para o Google para obter classificação oficial (O Google determina se um cliente 100% local zero-servidor requer CASA e, em caso afirmativo, qual nível — Nível 1, nível 2, ou nível 3 — aplica- se).

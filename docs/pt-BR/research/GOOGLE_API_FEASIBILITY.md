@@ -62,7 +62,7 @@ Cada reclamação é classificada em **Fatos da API verificados**, **Restriçõe
   - Rodando teto de download 24 horas por usuário: **~10 TB/dia** (empiricamente estabelecido).
 - **Sinais de limitação de velocidade:** HTTP `429 Too Many Requests` e HTTP `403 Forbidden` (`rateLimitExceeded`, `userRateLimitExceeded`, `sharingRateLimitExceeded`, `quotaExceeded`).
 
-### 3.2. Decisão de arquitectura (AD-API-02: Adaptive Pacer e Quota Conservation)
+### 3.2. Decisão de arquitetura (AD-API-02: Adaptive Pacer e Quota Conservation)
 
 - Aplicar a **pacer adaptativo por conta** dentro do `crates/drive-api`:
   - Pacitação inicial do token-bucket (restaurante configurável + espaçamento mínimo).

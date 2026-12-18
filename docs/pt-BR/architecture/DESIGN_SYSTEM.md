@@ -30,7 +30,7 @@ Temas suportam `Auto` (leia XDG Desktop Portal `org.freedesktop.portal.Settings:
 | `bg_canvas` | `#F7F8FA` | `#12151B` | Tela primária da janela |
 | `bg_sidebar` | `#EFF2F6` | `#171B23` | Fundo do carril de navegação |
 | `bg_surface` | `#FFFFFF` | `#1D222C` | Cartões, painéis, mesas |
-| `bg_surface_elevated` | `#F2F5F9` | `#252C39` | Controlos secundários, amostras |
+| `bg_surface_elevated` | `#F2F5F9` | `#252C39` | Controles secundários, amostras |
 | `border_subtle` | `#D8DEE9` | `#2C3443` | Linhas de cabos de cartão e de carris |
 | `border_strong` | `#BCC6D6` | `#3B4559` | Dividentes, quadros activos |
 | `text_primary` | `#161B22` | `#EDF1F7` | Títulos e cópia primária (`>= 14:1`) |
@@ -108,7 +108,7 @@ Medida em **2026-12-09** no posto de trabalho de referência: **Fedora Linux 45 
 ### 5.2. Decisão relativa ao sistema de recursos próprios do AccessKit (`AD-UI-01`, `H-03`)
 
 **Resultados empíricos:**
-1. **Comportamento Inativo Reativo Verificado:** Ambos os nativos Wayland e X11/XWayland alcançado **exatamente as repintas `0` e os tiques de CPU `0`** sobre uma janela inativa de 3 segundos (`PERF-04`, `PERF-05`), com arranque a frio entre **37 ms e 114 ms** (`PERF-06` alvo `<= 1,000 ms`) e PSS ocioso entre **41.3 MiB e 52.1 MiB** (alvo `PERF-02` `30–80 MiB`).
+1. **Comportamento Inativo Reativo Verificado:** Ambos os nativos Wayland e X11/XWayland alcançado **exatamente as repintas `0` e os tiques de CPU `0`** sobre uma janela inativa de 3 segundos (`PERF-04`, `PERF-05`), com inicialização a frio entre **37 ms e 114 ms** (`PERF-06` alvo `<= 1,000 ms`) e PSS ocioso entre **41.3 MiB e 52.1 MiB** (alvo `PERF-02` `30–80 MiB`).
 2. **AT-SPI Custo de rolagem inativa:** Com `eframe 0.38` + `accesskit_unix 0.24.2` e nenhum leitor de tela ativa consumindo eventos AT-SPI D-Bus, rolagem CPU sobrecarga em 240 quadros sobre linhas 1,000 foi negligenciável (`37` vs `38` carrapatos em Wayland; Marcações `42` vs `42` em X11).
 3. **Medido overhead de habilitar o `accesskit` hoje:** Habilitando o `--features accesskit` adds **+5 MiB tamanho binário** (`17 -> 22 MiB`), **+2.8–3.0 MiB PSS**, e puxa `atspi 0.29` -> **`zbus v5.19.0` + `async-io`/`async-executor`** (duplicando tanto o `zbus` quanto o tempo de execução assync ao lado do `zbus v6.6.0` + `tokio`) do nosso espaço de trabalho.
 

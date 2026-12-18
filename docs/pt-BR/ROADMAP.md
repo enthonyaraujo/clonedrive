@@ -14,7 +14,7 @@
 2. **Requisitos:** Código de produto zero escrito; separação estrita de fatos comprovados, inferências, hipóteses e limitações; Inspecção autorizada apenas para leitura do `GoogleDriveSetup.exe`; Não foram feitas medições; Fluxo de trabalho Trello integrado em `AGENTS.md` e `HANDOFF.md`.
 3. **Arquitetura:** Área de trabalho Cargo refinada com 11 grades (`core`, `ipc`, `storage`, `auth`, `drive-api`, `transfer-engine`, `sync-engine`, `filesystem`, `daemon`, `desktop`, `cli`).
 4. **Dependências:** Apenas ferramentas de pesquisa e governança (`rea` MCP, local `rclone v1.75.2`, Fedora 45 utilitários, Trello MCP).
-5. **Riscos:** OAuth verificação de escopo restrito e classificação CASA indeterminada para credenciais empacotadas; falta de webhooks sem servidor; Janela não atómica `headRevisionId` TOCTOU; Limites de conversão do servidor `exportLinks`; Incompatibilidade da caixa de areia Flatpak FUSE; diretório pai git repo hazard.
+5. **Riscos:** OAuth verificação de escopo restrito e classificação CASA indeterminada para credenciais empacotadas; falta de webhooks sem servidor; Janela não atômica `headRevisionId` TOCTOU; Limites de conversão do servidor `exportLinks`; Incompatibilidade da caixa de areia Flatpak FUSE; diretório pai git repo hazard.
 6. **Critérios de aceitação:** Todos os produtos do Stage 00 são refinados, cross-consistentes, mapeados no `docs/audits/TRACEABILITY_MATRIX.md`, organizados em Trello (`T0.1`–`T10.3`) e aprovados pelo mantenedor.
 7. **Estratégia de teste:** Auditoria programática da contagem de paridade/rastreabilidade e integridade do documento de referência cruzada.
 8. **Prova de validação:** IDs de evidência REA (`ev_67867b30...`, `ev_1b50a2e9...`, `ev_40b6b7b1...`, `ev_983d8b65...`, `ev_7698b067...`, `ev_488ad90c...`), observações locais do Fedora 45 / `rclone v1.75.2`, contagens de paridade de capacidade 66 e placa Trello `https://trello.com/b/sF4gup9J/google-drive-linux`.
@@ -78,7 +78,7 @@
 4. **Dependências:** `md-5`, `sha2`, `tempfile`, `tokio-util` (`CancellationToken`).
 5. **Riscos:** O HTTP/2 para o fluxo de envios no Drive (avaliar a opção `http1_only`); expiração da URI (>7 dias).
 6. **Critérios de aceitação:** 2 GiB resumido upload/download sobrevive TCP simulado gota e `SIGKILL` com RAM plana e correspondência exata de soma de verificação; A tempestade com limite de velocidade provoca retrocesso sem falhas; Transferências GUI permanece >= 60 FPS durante 4 transferências simultâneas.
-7. **Estratégia de teste:** Testes de injecção de falhas (queda de meia-pedaço, `SIGKILL`, `ENOSPC`, `429`/`403`, erro de verificação corrupto) contra o `fake_drive`.
+7. **Estratégia de teste:** Testes de injeção de falhas (queda de meia-pedaço, `SIGKILL`, `ENOSPC`, `429`/`403`, erro de verificação corrupto) contra o `fake_drive`.
 8. **Prova de validação:** Registros de teste por injeção de falhas, rastreamento RSS durante 2 transferências GiB, HTTP/2 vs HTTP/1.1 registro de experiência.
 9. **Abrir itens:** Ajustar o tamanho padrão do bloco contra o orçamento de memória.
 10. **Documentação:** `docs/architecture/TRANSFER_ENGINE.md`.
@@ -88,13 +88,13 @@
 ## Fase 05 — Motor de Sincronização Bidirecional
 
 1. **Objetivos:** Implemente o motor de sincronização bidirecional bidirecional de 3 vias com monitoração local do `inotify`, cursores `changes.list` por unidade, sincronização seletiva, exclusões, preservação de conflitos e proteção contra deleção em massa.
-2. **Requisitos:** Espelho e selective sync roots; Exclusões do `.clonedriveignore`; pausa/resumo/sincronização manual; Proteção de conflitos não atómicos `headRevisionId` em duas fases (verificação pré-voo + verificação pós-carga da linhagem `revisions.list` + preservação conservadora do `keepForever`/conflito); Desambiguação determinística do nome duplo; Detecção de movimento/renomeamento sem recarga; Porta de segurança da descompressão em massa (>50 arquivos ou >20%); Reconciliação total periódica; `inotify` transbordar e recuperação watch-limit.
+2. **Requisitos:** Espelho e selective sync roots; Exclusões do `.clonedriveignore`; pausa/resumo/sincronização manual; Proteção de conflitos não atômicos `headRevisionId` em duas fases (verificação pré-voo + verificação pós-carga da linhagem `revisions.list` + preservação conservadora do `keepForever`/conflito); Desambiguação determinística do nome duplo; Detecção de movimento/renomeamento sem recarga; Porta de segurança da descompressão em massa (>50 arquivos ou >20%); Reconciliação total periódica; `inotify` transbordar e recuperação watch-limit.
 3. **Arquitetura / Crates:** `sync-engine`, `storage` (`sync_roots`, `sync_state`, `change_cursors`, `conflicts`), `transfer-engine`, `ipc`, `daemon`, `desktop` (Visões de Sync e Conflitos), `cli` (Subcomandos de `sync`).
 4. **Dependências:** `notify`, `notify-debouncer-full`, `globset`/`ignore`.
 5. **Riscos:** Casos de conexão/caminho-vergal; Raças de salvamento atômico do editor (`rename` sobre o arquivo existente); `inotify` assistir exaustão em árvores enormes.
 6. **Critérios de aceitação:** Zero perda de dados em 10,000 caso `proptest` estado-suite máquina; todos os conflitos, deletes em massa, renomear, nome duplicado, link simbólico e cenários de recuperação `SIGKILL` passam deterministicamente.
 7. **Estratégia de teste:** Extenso `proptest` oráculo + `fake_drive` suites de mutação local/remote simultâneas + `SIGKILL` Ensaios de imersão.
-8. **Prova de validação:** Resumo do `proptest`, relatório de injecção de falhas, verificação de sincronização de 2 máquinas (ou 2 clientes) ao vivo na conta de teste sintética.
+8. **Prova de validação:** Resumo do `proptest`, relatório de injeção de falhas, verificação de sincronização de 2 máquinas (ou 2 clientes) ao vivo na conta de teste sintética.
 9. **Abrir itens:** Visualização opcional do conflito de nível de arquivo na GUI (post-v1.0 P2).
 10. **Documentação:** `docs/architecture/SYNC_ENGINE.md`.
 
@@ -147,14 +147,14 @@
 
 ---
 
-## Fase 09 — Endurecimento de segurança, teste de imersão e otimização de desempenho
+## Fase 09 — Reforço da segurança, teste de estabilidade e otimização de desempenho
 
 1. **Objetivos:** Execute auditoria formal de segurança contra o `THREAT_MODEL.md`, execute testes de caos/soak, perfil CPU/RAM/I/O, otimize caminhos quentes sem comprometer a integridade e publique auditorias reprodutíveis de referência (incluindo comparação Rclone).
 2. **Requisitos:** Validar todas as mitigação das ESTRUTURAS; binários compilados por auditoria com `cargo-audit`, `cargo-deny` e REA (`inspect_rust_binary`, `inspect_binary_hardening`); executar todos os 9 cenários de referência (`B-01`..`B-09`) no `PERFORMANCE_BASELINE.md`; comparar com `rclone v1.75.2` no Fedora 45 (e opcionalmente Google Drive para Desktop em uma VM do Windows se disponível).
 3. **Arquitetura / Crates:** Todos os crates + `benchmarks/`.
 4. **Dependências:** `criterion`, `perf`, `valgrind`, `heaptrack`, `hyperfine`, `pidstat`.
 5. **Riscos:** Inchaço de memória em caches de textura/font `egui` ou caches de página SQLite; Regressões de CPU do `accesskit` Wayland; vazamentos de caso de borda abaixo de 24h de molho.
-6. **Critérios de aceitação:** Zero resultados críticos/alta segurança não resolvidos; perda de dados zero no teste de imersão por injeção de falhas de 24 horas; métricas ociosas/ativas medidas documentadas honestamente contra alvos preliminares (com quaisquer desvios explicados e otimizados).
+6. **Critérios de aceitação:** Zero resultados críticos/alta segurança não resolvidos; perda de dados zero no teste de estabilidade por injeção de falhas de 24 horas; métricas ociosas/ativas medidas documentadas honestamente contra alvos preliminares (com quaisquer desvios explicados e otimizados).
 7. **Estratégia de teste:** Conjunto completo de resiliência de 16 cenários + 24h de imersão + vazamento de memória (`valgrind`/`heaptrack`) + flamegraphs de CPU (`perf`).
 8. **Prova de validação:** `docs/security/SECURITY_AUDIT_REPORT.md` & `docs/audits/BENCHMARK_REPORT.md`.
 9. **Abrir itens:** Remediar quaisquer estrangulamentos antes do estágio 10 congelar.

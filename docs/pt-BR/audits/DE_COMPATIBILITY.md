@@ -9,7 +9,7 @@
 
 ---
 
-## 1. Ambiente de verificação do host vivo
+## 1. Ambiente de testes na máquina local
 
 - **Distribuição:** Fedora lança 45 (Fortaleza Cinco)
 - **Kernel:** `7.3.8-300.fc45.x86_64`
@@ -28,8 +28,8 @@
 
 | Ambiente de Trabalho / Protocolo | Inicialização da GUI e Repintas Idle (`clonedrive-gui`) | Tema Auto (XDG Portal) / Luz / Escuro | Notificações (`org.freedesktop.Notifications`) | Bandeja Opcional (`ksni` SNI) | Navegar por Acionamento Virtual (`FUSE3`) e Espelho | Situação |
 |---|---|---|---|---|---|---|
-| **Fedora 45 — GNOME 51.2 (Wayland)** | Verificado: arranque a frio do `86 ms`; laço reativo de repintação sem condições; Solução alternativa `accesskit=false` para GNOME 51 `H-03`; 83.1 FPS em itens 10k (`T3.3`) | Verificado: Portal `color-scheme=1` ao vivo; A chave de luz/escuro/auto persistiu atomicamente (`0600`) | Verificado: `NotificationCenter` ligado para `org.freedesktop.Notifications` vivo com EN/PT-BR e redaction secreta (`desktop_notify_tray_t82`) | Verificado: registro `ksni 0.3.9` ao vivo, atualização e desligamento limpo quando `StatusNotifierWatcher` está presente; Opt-out explícito testado | Verificado: FUSE3 RO sem privilégios + RW (`TS-02` 10k items, `TS-03` 25 níveis, `B-07` 500 MiB procurar em 60ms, `VFS-08` salvo seguro e unlink-enwhile-aberto, `TS-08` recuperação) compatível com Nautilus 51.2 | **Verificado (máquina ao vivo)** |
-| **Fedora 45 — GNOME 51.2 (XWayland / X11)** | Verificado (`WAYLAND_DISPLAY=""`): arranque a frio do `101 ms`, `spurious_repaints=0` sobre a janela de 2 s; 88.2 FPS em itens 10k (`T3.3`) | Verificado: Os temas Light/Dark/Auto renderizam limpo em X11/OpenGL (`glow`) | Verificado: mesma sessão D-Bus `org.freedesktop.Notifications` | Verificado: mesma sessão D-Bus SNI watcher + limpo `DegradedNoWatcher` codepath verificado para baunilha GNOME sem AppIndicator | Verificado: a montagem do kernel FUSE3 é agnóstico do protocolo de exibição | **Verificado (máquina ao vivo)** |
+| **Fedora 45 — GNOME 51.2 (Wayland)** | Verificado: inicialização a frio do `86 ms`; laço reativo de repintação sem condições; Solução alternativa `accesskit=false` para GNOME 51 `H-03`; 83.1 FPS em itens 10k (`T3.3`) | Verificado: Portal `color-scheme=1` ao vivo; A chave de luz/escuro/auto persistiu atomicamente (`0600`) | Verificado: `NotificationCenter` ligado para `org.freedesktop.Notifications` vivo com EN/PT-BR e redaction secreta (`desktop_notify_tray_t82`) | Verificado: registro `ksni 0.3.9` ao vivo, atualização e desligamento limpo quando `StatusNotifierWatcher` está presente; Opt-out explícito testado | Verificado: FUSE3 RO sem privilégios + RW (`TS-02` 10k items, `TS-03` 25 níveis, `B-07` 500 MiB procurar em 60ms, `VFS-08` salvo seguro e unlink-enwhile-aberto, `TS-08` recuperação) compatível com Nautilus 51.2 | **Verificado (máquina ao vivo)** |
+| **Fedora 45 — GNOME 51.2 (XWayland / X11)** | Verificado (`WAYLAND_DISPLAY=""`): inicialização a frio do `101 ms`, `spurious_repaints=0` sobre a janela de 2 s; 88.2 FPS em itens 10k (`T3.3`) | Verificado: Os temas Light/Dark/Auto renderizam limpo em X11/OpenGL (`glow`) | Verificado: mesma sessão D-Bus `org.freedesktop.Notifications` | Verificado: mesma sessão D-Bus SNI watcher + limpo `DegradedNoWatcher` codepath verificado para baunilha GNOME sem AppIndicator | Verificado: a montagem do kernel FUSE3 é agnóstico do protocolo de exibição | **Verificado (máquina ao vivo)** |
 | **Plasma 6 do KDE (Wayland / X11 + Golfinho)** | * Ainda não testado na máquina (`dolphin` / sessão Plasma não instalada)* — usa `winit`/Wayland/X11 + `egui_glow` padrão | Usa o `org.freedesktop.portal.Settings` padrão (`color-scheme`) | Usa o `org.freedesktop.Notifications` padrão | Usa o `org.kde.StatusNotifierWatcher` nativo através do `ksni` | Montagem POSIX FUSE3 padrão (`~/Google Drive/<account>`) | **Validação manual pendente da VM do KDE (Stage 10)** |
 | **Xfce 4 (X11 + Thunar)** | * Ainda não testado na máquina (sessão `thunar` / Xfce não instalada)* — Infraestrutura X11 verificada através do XWayland | Selecção Manual Luz/Escreve suportada se o portal não existir | Usa o `org.freedesktop.Notifications` padrão | Usa o `org.kde.StatusNotifierWatcher` (plugin-comunicador de status xfce4-) ou degrada-se de forma limpa | Montagem POSIX FUSE3 padrão (`~/Google Drive/<account>`) | **Validação Manual Pendente da VM do Xfce (Stage 10)** |
 
@@ -51,11 +51,11 @@
 | **Dolphin do KDE (Plasma 6 / KF6)** | `KFileItemActionPlugin` (menu de contexto) + `KOverlayIconPlugin` (emblemas) compilado como plug- ins C++/Qt6 `.so` | Requer `kf6-kio-devel`, `qt6-qtbase-devel`, C++ toolchain — completamente separado do espaço de trabalho CloneDrive puro-Rust. | Alta: fortemente acoplado aos Frameworks 6 do KDE SONAME; deve ser embalado como um subpacote opcional isolado (`clonedrive-dolphin`). |
 | **Xfce Thunar** | 'Plugin' de biblioteca partilhada do `thunarx-3` C (`ThunarxMenuProvider`) | Requer cabeçalhos `Thunar-devel` / GTK3 C; O Thunar não expõe uma API de sobreposição de emblema leve estável comparável ao Dolphin/Nautilus sem atributos de metadados GIO. | Médio: plugin ABI GTK3 separado dos binários do Rust do núcleo. |
 
-### 3.2. Requisitos de arquitectura dissociados (não negociáveis)
+### 3.2. Requisitos de arquitetura dissociados (não negociáveis)
 
 Se/quando implementado, **zero** código do plugin do gerenciador de arquivos pode nunca ligar em `clonedrived`, `clonedrive-gui`, ou `clonedrive-cli`, nem abrir diretamente bancos de dados SQLite. Any optional extension MUST be an isolated, read-only D-Bus client calling a future lightweight method (e.g., `org.clonedrive.Sync1::GetPathStatus(path) -> ("synced" | "Sincronização" | "conflito" | "offline_pined" | "desencaminhado")`) with aggressive short timeouts (`<= 50 ms`) so file managers can never stall.
 
-### 3.3. Decisão formal de arquitectura (`LNX-07` — Resumo ADR)
+### 3.3. Decisão formal de arquitetura (`LNX-07` — Resumo ADR)
 
 - **Decisão:** **Defere extensões emblemáticas/menu de contexto (`LNX-07`, Priority P2) para pós-v1.0 (`v1.1` sub-pacotes de distribuição opcionais: `clonedrive-nautilus`, `clonedrive-dolphin`, `clonedrive-thunar`).**
 - **Razão:**

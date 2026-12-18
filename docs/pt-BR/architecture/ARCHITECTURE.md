@@ -71,7 +71,7 @@ flowchart TB
 
 ---
 
-## 3. Revisão e Refinamento da Estrutura do Espaço de Trabalho Cargo
+## 3. Organização dos componentes do workspace Cargo
 
 ### 3.1. Avaliação da proposta inicial de 12 grades
 O resumo inicial propôs 12 engradados: `core`, `auth`, `drive-api`, `sync-engine`, `transfer-engine`, `filesystem`, `cache`, `database`, `daemon`, `ipc`, `desktop`, `cli`.
@@ -155,7 +155,7 @@ graph TD
 
 ---
 
-## 4. Desenho detalhado do subsistema
+## 4. Detalhamento dos subsistemas
 
 ### 4.1. Isolamento Multi- Conta e Disposição de Pastas XDG
 
@@ -213,7 +213,7 @@ Porque os metadados SQLite e os arquivos físicos no `blobs/`, `staging/` e past
    - **Fase 3 (`COMMITTED`)** Executar atômico `rename(staging_path, target_path)`, chamada `fsync(parent_dir)`, e em um único SQLite transaction update `cache_entries`/`sync_state` (`verified_sha256`, `size_bytes`, `dirty=0`) + marcar `storage_journal.state = 'committed'`.
    - **Fase 4 (`CLEANING`)** Excluir a linha `storage_journal` completa (idempotente; Re-executando Fase 3/4 após um acidente logo após `rename` vê `target_path` já correspondente `expected_sha256` e termina comprometendo de forma limpa).
 3. **Protocolo de despejo de cache seguro de duas fases:**
-   - Verifique as condições atómicas: `pinned == 0`, `dirty == 0` e `active_fuse_handle_refcount == 0`.
+   - Verifique as condições atômicas: `pinned == 0`, `dirty == 0` e `active_fuse_handle_refcount == 0`.
    - Salvar `storage_journal(op_type='cache_evict', state='preparing')` e marcar `cache_entries.evicting = 1` no SQLite.
    - `unlink(blob_path)` (ignorando o `ENOENT` para a idempotência) -> `fsync(blobs_dir)`.
    - Remover linha `cache_entries` e linha `storage_journal` em uma transação SQLite. Se um crash ocorrer no meio do evicção, a replay inicial completa a limpeza do `unlink` e DB deterministicamente.
@@ -253,7 +253,7 @@ stateDiagram-v2
 
 #### Regras de Reconciliação Núcleo e Proteção `headRevisionId` Não atômica
 
-> **Restrição de Congruência Crítica:** O Google Drive API v3 faz **não** suporta o `If-Match` reforçado por servidor / condicional writes. Verificar `headRevisionId` antes de chamar `files.update` é **não-atómico** (Janela de corrida TOCTOU entre a verificação pré-voo e a conclusão do upload). Todas as atualizações locais a remotas aplicam-se, por conseguinte, a **protocolo conservador de verificação em duas fases**:
+> **Restrição de Congruência Crítica:** O Google Drive API v3 faz **não** suporta o `If-Match` reforçado por servidor / condicional writes. Verificar `headRevisionId` antes de chamar `files.update` é **não-atômico** (Janela de corrida TOCTOU entre a verificação pré-voo e a conclusão do upload). Todas as atualizações locais a remotas aplicam-se, por conseguinte, a **protocolo conservador de verificação em duas fases**:
 > 1. **Verificação Pré- Voo:** Consultar `headRevisionId`, checksum e `trashed` remotos antes de enviar. Se já divergir do `B`, aborte o `files.update` imediatamente, preserve a edição local como cópia de conflito e puxe o controle remoto.
 > 2. **Verificação da linha de revisão pós- carregamento:** Imediatamente após `files.update` retorna `new_head_rev`, inspecione `revisions.list` para verificar se a revisão anterior do `new_head_rev` é igual a `B.rev`. Se um remoto concorrente invisível escrever $R_{\text{concurrent}}$ pousou durante a janela de upload, baixe $R_{\text{concurrent}}$ via `revisions.get` em uma cópia de conflito preservada (`<stem> (remote concurrent conflict YYYY-MM-DD HH-MM-SS)<ext>`), marque $R_{\text{concurrent}}$ com `keepForever=true` onde permitido, grave um conflito não resolvido e notifique o usuário.
 > 3. **Resultado Ambíguo do Envio:** Se a falha da rede perder a resposta final do `files.update` e a reconciliação de sessão/revisão reutilizável não puder provar a propriedade exata, **nunca sobrescrever no lugar** — enviar a cópia local sob um nome com conflito e alertar o usuário.
