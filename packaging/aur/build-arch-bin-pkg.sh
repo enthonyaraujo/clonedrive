@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Builds a binary Arch Linux pacman package (.pkg.tar.zst or .pkg.tar.gz) for clean container testing
+# Builds a binary Arch Linux pacman package (.pkg.tar.zst) for clean container testing
 # using the exact layout installed by packaging/aur/PKGBUILD.
 # Usage: ./packaging/aur/build-arch-bin-pkg.sh [VERSION] [OUT_DIR]
 
@@ -13,18 +13,21 @@ WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 mkdir -p "$OUT_DIR"
 
-if [ ! -x "${ROOT_DIR}/target/release/clonedrived" ] \
-  || [ ! -x "${ROOT_DIR}/target/release/clonedrive-gui" ] \
-  || [ ! -x "${ROOT_DIR}/target/release/clonedrive-cli" ]; then
-  (cd "$ROOT_DIR" && cargo build --release --locked --bins)
+# An explicit directory allows packaging binaries built against an older glibc.
+if [[ -z "${CLONEDRIVE_BIN_DIR:-}" ]]; then
+  (cd "$ROOT_DIR" && cargo build --release --locked --bin clonedrived --bin clonedrive-cli --bin clonedrive-gui)
 fi
+BIN_DIR="${CLONEDRIVE_BIN_DIR:-$ROOT_DIR/target/release}"
+for bin in clonedrived clonedrive-cli clonedrive-gui; do
+  test -x "$BIN_DIR/$bin" || { echo "Missing executable: $bin" >&2; exit 1; }
+done
 
 PKG_DIR="${WORK_DIR}/pkg"
 mkdir -p "$PKG_DIR"
 
-install -Dm0755 "${ROOT_DIR}/target/release/clonedrived"    "${PKG_DIR}/usr/bin/clonedrived"
-install -Dm0755 "${ROOT_DIR}/target/release/clonedrive-gui" "${PKG_DIR}/usr/bin/clonedrive-gui"
-install -Dm0755 "${ROOT_DIR}/target/release/clonedrive-cli" "${PKG_DIR}/usr/bin/clonedrive-cli"
+install -Dm0755 "${BIN_DIR}/clonedrived"    "${PKG_DIR}/usr/bin/clonedrived"
+install -Dm0755 "${BIN_DIR}/clonedrive-gui" "${PKG_DIR}/usr/bin/clonedrive-gui"
+install -Dm0755 "${BIN_DIR}/clonedrive-cli" "${PKG_DIR}/usr/bin/clonedrive-cli"
 install -Dm0644 "${ROOT_DIR}/packaging/systemd/clonedrived.service" \
   "${PKG_DIR}/usr/lib/systemd/user/clonedrived.service"
 install -Dm0644 "${ROOT_DIR}/packaging/dbus/org.clonedrive.Daemon1.service" \
@@ -41,9 +44,9 @@ install -Dm0644 "${ROOT_DIR}/assets/mime/clonedrive-workspace.xml" \
 mkdir -p "${PKG_DIR}/usr/share/bash-completion/completions" \
          "${PKG_DIR}/usr/share/zsh/site-functions" \
          "${PKG_DIR}/usr/share/fish/vendor_completions.d"
-"${ROOT_DIR}/target/release/clonedrive-cli" completions bash > "${PKG_DIR}/usr/share/bash-completion/completions/clonedrive-cli"
-"${ROOT_DIR}/target/release/clonedrive-cli" completions zsh  > "${PKG_DIR}/usr/share/zsh/site-functions/_clonedrive-cli"
-"${ROOT_DIR}/target/release/clonedrive-cli" completions fish > "${PKG_DIR}/usr/share/fish/vendor_completions.d/clonedrive-cli.fish"
+"${BIN_DIR}/clonedrive-cli" completions bash > "${PKG_DIR}/usr/share/bash-completion/completions/clonedrive-cli"
+"${BIN_DIR}/clonedrive-cli" completions zsh  > "${PKG_DIR}/usr/share/zsh/site-functions/_clonedrive-cli"
+"${BIN_DIR}/clonedrive-cli" completions fish > "${PKG_DIR}/usr/share/fish/vendor_completions.d/clonedrive-cli.fish"
 
 install -Dm0644 "${ROOT_DIR}/LICENSE-MIT"    "${PKG_DIR}/usr/share/licenses/clonedrive/LICENSE-MIT"
 install -Dm0644 "${ROOT_DIR}/LICENSE-APACHE" "${PKG_DIR}/usr/share/licenses/clonedrive/LICENSE-APACHE"
@@ -67,10 +70,21 @@ license = MIT
 license = Apache-2.0
 depend = glibc
 depend = gcc-libs
+depend = fuse3
+depend = dbus
+depend = hicolor-icon-theme
+depend = shared-mime-info
+depend = libxkbcommon
+depend = libx11
+depend = wayland
+depend = libglvnd
+depend = xdg-utils
+optdepend = gnome-keyring: credential storage on GNOME
+optdepend = kwallet: credential storage on KDE Plasma
 EOF
 
-FINAL_PKG="${OUT_DIR}/clonedrive-${VERSION}-1-${ARCH}.pkg.tar.gz"
-tar --owner=0 --group=0 -C "$PKG_DIR" -czf "$FINAL_PKG" .PKGINFO usr
+FINAL_PKG="${OUT_DIR}/clonedrive-${VERSION}-1-${ARCH}.pkg.tar.zst"
+tar --owner=0 --group=0 -C "$PKG_DIR" --zstd -cf "$FINAL_PKG" .PKGINFO usr
 (cd "$OUT_DIR" && sha256sum "$(basename "$FINAL_PKG")" > "$(basename "$FINAL_PKG").sha256")
 echo "Built Arch package: ${FINAL_PKG}"
 cat "${FINAL_PKG}.sha256"

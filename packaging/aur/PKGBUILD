@@ -6,7 +6,7 @@ pkgdesc='Native Linux Google Drive client written in Rust (daemon, FUSE3, sync, 
 arch=('x86_64' 'aarch64')
 url='https://github.com/enthonyaraujo/clonedrive'
 license=('MIT' 'Apache-2.0')
-depends=('fuse3' 'glibc' 'gcc-libs' 'dbus' 'hicolor-icon-theme' 'shared-mime-info')
+depends=('fuse3' 'glibc' 'gcc-libs' 'dbus' 'hicolor-icon-theme' 'shared-mime-info' 'libxkbcommon' 'libx11' 'wayland' 'libglvnd' 'xdg-utils')
 optdepends=(
   'gnome-keyring: Freedesktop Secret Service keyring for OAuth tokens on GNOME'
   'kwallet: Freedesktop Secret Service keyring for OAuth tokens on KDE Plasma'

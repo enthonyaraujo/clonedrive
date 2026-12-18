@@ -18,20 +18,22 @@ WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 mkdir -p "$OUT_DIR"
 
-if [ ! -x "${ROOT_DIR}/target/release/clonedrived" ] \
-  || [ ! -x "${ROOT_DIR}/target/release/clonedrive-gui" ] \
-  || [ ! -x "${ROOT_DIR}/target/release/clonedrive-cli" ]; then
-  echo "Building release binaries..."
-  (cd "$ROOT_DIR" && cargo build --release --locked --bins)
+# An explicit directory allows packaging binaries built against an older glibc.
+if [[ -z "${CLONEDRIVE_BIN_DIR:-}" ]]; then
+  (cd "$ROOT_DIR" && cargo build --release --locked --bin clonedrived --bin clonedrive-cli --bin clonedrive-gui)
 fi
+BIN_DIR="${CLONEDRIVE_BIN_DIR:-$ROOT_DIR/target/release}"
+for bin in clonedrived clonedrive-cli clonedrive-gui; do
+  test -x "$BIN_DIR/$bin" || { echo "Missing executable: $bin" >&2; exit 1; }
+done
 
 PKG_ROOT="${WORK_DIR}/pkg"
 CTRL_DIR="${WORK_DIR}/ctrl"
 mkdir -p "$PKG_ROOT" "$CTRL_DIR"
 
-install -Dm0755 "${ROOT_DIR}/target/release/clonedrived"    "${PKG_ROOT}/usr/bin/clonedrived"
-install -Dm0755 "${ROOT_DIR}/target/release/clonedrive-gui" "${PKG_ROOT}/usr/bin/clonedrive-gui"
-install -Dm0755 "${ROOT_DIR}/target/release/clonedrive-cli" "${PKG_ROOT}/usr/bin/clonedrive-cli"
+install -Dm0755 "${BIN_DIR}/clonedrived"    "${PKG_ROOT}/usr/bin/clonedrived"
+install -Dm0755 "${BIN_DIR}/clonedrive-gui" "${PKG_ROOT}/usr/bin/clonedrive-gui"
+install -Dm0755 "${BIN_DIR}/clonedrive-cli" "${PKG_ROOT}/usr/bin/clonedrive-cli"
 
 install -Dm0644 "${ROOT_DIR}/packaging/systemd/clonedrived.service" \
   "${PKG_ROOT}/usr/lib/systemd/user/clonedrived.service"
@@ -50,9 +52,9 @@ install -Dm0644 "${ROOT_DIR}/assets/mime/clonedrive-workspace.xml" \
 mkdir -p "${PKG_ROOT}/usr/share/bash-completion/completions" \
          "${PKG_ROOT}/usr/share/zsh/vendor-completions" \
          "${PKG_ROOT}/usr/share/fish/vendor_completions.d"
-"${ROOT_DIR}/target/release/clonedrive-cli" completions bash > "${PKG_ROOT}/usr/share/bash-completion/completions/clonedrive-cli"
-"${ROOT_DIR}/target/release/clonedrive-cli" completions zsh  > "${PKG_ROOT}/usr/share/zsh/vendor-completions/_clonedrive-cli"
-"${ROOT_DIR}/target/release/clonedrive-cli" completions fish > "${PKG_ROOT}/usr/share/fish/vendor_completions.d/clonedrive-cli.fish"
+"${BIN_DIR}/clonedrive-cli" completions bash > "${PKG_ROOT}/usr/share/bash-completion/completions/clonedrive-cli"
+"${BIN_DIR}/clonedrive-cli" completions zsh  > "${PKG_ROOT}/usr/share/zsh/vendor-completions/_clonedrive-cli"
+"${BIN_DIR}/clonedrive-cli" completions fish > "${PKG_ROOT}/usr/share/fish/vendor_completions.d/clonedrive-cli.fish"
 
 install -Dm0644 "${ROOT_DIR}/LICENSE-MIT"    "${PKG_ROOT}/usr/share/doc/clonedrive/LICENSE-MIT"
 install -Dm0644 "${ROOT_DIR}/LICENSE-APACHE" "${PKG_ROOT}/usr/share/doc/clonedrive/LICENSE-APACHE"
@@ -61,6 +63,10 @@ install -Dm0644 "${ROOT_DIR}/CHANGELOG.md"   "${PKG_ROOT}/usr/share/doc/clonedri
 
 INSTALLED_SIZE_KB="$(du -sk "$PKG_ROOT" | awk '{print $1}')"
 
+GLIBC_MIN="$(readelf -V "$BIN_DIR"/{clonedrived,clonedrive-cli,clonedrive-gui} |
+  grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sort -Vu | tail -1)"
+GLIBC_MIN="${GLIBC_MIN#GLIBC_}"
+
 cat > "${CTRL_DIR}/control" <<EOF
 Package: clonedrive
 Version: ${VERSION}-1
@@ -68,7 +74,7 @@ Section: net
 Priority: optional
 Architecture: ${DEB_ARCH}
 Installed-Size: ${INSTALLED_SIZE_KB}
-Depends: libc6 (>= 2.34), libgcc-s1, fuse3, shared-mime-info
+Depends: libc6 (>= ${GLIBC_MIN}), libgcc-s1, fuse3, shared-mime-info, libxkbcommon0, libx11-6, libwayland-client0, libegl1, libgl1, xdg-utils
 Recommends: gnome-keyring | kwalletmanager, hicolor-icon-theme
 Maintainer: CloneDrive Contributors <noreply@github.com>
 Homepage: https://github.com/enthonyaraujo/clonedrive
