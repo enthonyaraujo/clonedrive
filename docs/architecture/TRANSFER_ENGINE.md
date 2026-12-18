@@ -59,9 +59,9 @@ Any `ENOSPC` / `StorageFull` write or `fsync` failure immediately aborts the par
 
 ### 3.1. Concurrency & Priority Lanes (`XFER-01`)
 
-- **Global concurrency cap:** `TransferEngine::global_semaphore` (default `4`, configurable via `TransferConfig::global_concurrency`).
-- **Per-account concurrency cap:** `AccountTransferContext::account_semaphore` (default `2`, configurable via `TransferConfig::per_account_concurrency`), preventing one noisy account from starving another.
-- **Strict priority draining:** `claim_next_queued_job` orders eligible jobs by `priority DESC, created_at ASC`:
+- **Global concurrency cap:** `TransferEngine::global_semaphore` (default `8`, configurable via `TransferConfig::global_concurrency`).
+- **Per-account concurrency cap:** `AccountTransferContext::account_semaphore` (default `8`, configurable via `TransferConfig::per_account_concurrency`).
+- **Strict priority draining:** `claim_next_queued_job` keeps the following priority lanes in descending order. Inside a lane, jobs aged 30 seconds take precedence, then downloads up to 1 MiB, with FIFO ordering within each group.
   `FuseOnDemand (40) > Interactive (30) > MirrorSync (20) > OfflinePin (10)`.
 
 ### 3.2. Streaming Resumable Upload (`XFER-02`)
@@ -79,6 +79,12 @@ Any `ENOSPC` / `StorageFull` write or `fsync` failure immediately aborts the par
 2. Issues `GET /drive/v3/files/{id}?alt=media&supportsAllDrives=true` with `Range: bytes=<offset>-` when `offset > 0` (`206 Partial Content`).
 3. Streams response chunks through `BandwidthLimiter` into `.part`. On mid-stream TCP drop (`TS-06`), flushes `.part`, updates SQLite progress, backs off via `AdaptivePacer`, and resumes from the new `offset`.
 4. Finalizes via 4-phase atomic commit (`fsync` -> checksum check -> `staged` -> `rename` -> `fsync(dir)` -> SQLite commit).
+
+For binary files with a SHA-256 and at least 16 MiB, an ordered queue starts with up to three HTTP ranges and can expand to eight within available permits. Each request uses the account pacer and the shared HTTP client. The range size is 8 MiB through 24 MiB and 4 MiB above that. The next blocks can arrive while the current block is written and hashed on a blocking worker. Only a contiguous prefix reaches the staging file. Cancellation aborts speculative reads. Failed or malformed ranges cannot advance the prefix.
+
+The controller samples Linux CPU, I/O and memory pressure on demand at most once per second. It backs off when the writer falls behind, the server rate limits requests or the connection is better served by one stream. The HTTP client negotiates HTTP/2 where supported, with adaptive flow control and a bounded idle pool. Explicit HTTP/1 fallback stays available.
+
+Mirror scheduling observes action barriers. The incremental Changes cache is read with one ordered query per drive snapshot. A cache miss on the local side hashes the guarded file descriptor using up to two concurrent workers per scan. An inode, device, size or timestamp mismatch invalidates the scan before planning.
 
 ### 3.4. Live Token-Bucket Bandwidth Limiter (`XFER-06`)
 

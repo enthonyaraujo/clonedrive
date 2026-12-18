@@ -99,3 +99,28 @@ Measured on the exact same Fedora 45 workstation (`7.3.8-300.fc45.x86_64`):
 
 ### 6.1. Cross-Platform Reference (Google Drive for Desktop — Windows VM)
 No Windows 11 VM with Google Drive for Desktop was provisioned on this Fedora 45 workstation during Stage 09. Per `PERFORMANCE_BASELINE.md` §5.2, no synthetic Windows runtime figures are invented; static Stage 00 REA evidence (`~457 MB` uncompressed x64 WebView2 payload) remains strictly classified as static on-disk footprint, not runtime RAM.
+
+## Adaptive download comparison on Fedora 45 (2026-12-18)
+
+The release-mode probe runs one 64 MiB download through the transfer engine with a fresh temporary SQLite database. The previous build uses the same driver at `9c50296` with a three-slot ceiling. The current build includes `2479278` and `6244712`. The independent rclone v1.75.2 HTTP backend uses an empty configuration, a 1 MiB multithread cutoff and 4 MiB chunks. The clients share a loopback HTTP/1.1 source. No Google account or user files are involved.
+
+Each row shows three-run medians, rotating case order. Each run starts a new client. Wall time includes startup and file completion. GNU time measures client user plus system CPU and peak RSS. The harness independently checked SHA-256 after timing for all 30 outputs. CloneDrive also verified SHA-256 and MD5 during the download and maintained its staging journal. The HTTP source supplied no digest to rclone.
+
+| Client and slot ceiling | Delayed time (s) | CPU (s) | Peak RSS (MiB) | No delay (s) | CPU (s) | Peak RSS (MiB) |
+|---|---:|---:|---:|---:|---:|---:|
+| Previous CloneDrive, 3 | 3.858 | 0.50 | 25.89 | 0.536 | 0.30 | 27.79 |
+| CloneDrive, 3 | 2.810 | 0.54 | 30.37 | 0.394 | 0.26 | 19.71 |
+| CloneDrive, 8 | 1.694 | 0.49 | 49.78 | 0.373 | 0.25 | 19.38 |
+| rclone, 3 | 2.597 | 0.29 | 73.20 | 0.078 | 0.13 | 74.23 |
+| rclone, 8 | 0.887 | 0.24 | 73.95 | 0.082 | 0.15 | 74.02 |
+
+The delayed source sleeps 6.25 ms per 64 KiB **per request**, so more simultaneous requests increase aggregate capacity. At the same three-slot ceiling CloneDrive cut elapsed time by 27.2% with a 4.48 MiB increase in peak RSS. The eight-slot ceiling cut time by 56.1% relative to the previous build. rclone finished sooner and used less CPU in both scenarios. CloneDrive used less peak memory than rclone. These results measure client behavior under controlled conditions. Actual Drive throughput, TLS, HTTP/2, quotas and background daemon memory remain outside this comparison.
+
+To reproduce from the repository root with GNU time, Python 3.11+ and rclone available, run
+
+```bash
+cargo build --release --locked -p clonedrive-benchmarks --example download_probe
+python3 benchmarks/compare_downloads.py
+```
+
+To include the previous row, copy the same benchmark example into the older source tree, build it there and append `--before /absolute/path/to/previous/download_probe` to the Python command.
