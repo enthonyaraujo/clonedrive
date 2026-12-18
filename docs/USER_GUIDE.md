@@ -40,6 +40,12 @@ CloneDrive supports multiple strictly isolated Google accounts (separate `0700` 
 3. Choose **Continue in browser**. Sign in to Google only in the browser. After authorization, the overview opens automatically. Select **Choose folders** to configure sync, or **My Drive** to browse files. Add another account under **Accounts & Settings → Accounts** (`Ctrl+9`).
 4. Tokens are persisted exclusively inside your Linux Freedesktop Secret Service (`oo7` / GNOME Keyring / KWallet). CloneDrive fails closed and never writes plaintext OAuth tokens to disk.
 
+### Disconnect an account
+
+In **Accounts & Settings → Accounts**, select **Sign out / Remove**. Check the email in the dialog. Revoking CloneDrive access at Google is selected by default. Deleting the account’s local cache and database is optional and starts unchecked. Disconnecting stops sync for this account and preserves files in the synced folders and Google Drive.
+
+Choose **Cancel** or press Esc to close the dialog without sending a request. Choose **Confirm Removal** to proceed. Wait for the result before retrying. Disconnecting the last account returns you to the connection screen.
+
 > **Testing Mode Caveat:** Personal Google Cloud apps left in External `Testing` status expire refresh tokens after 7 days. CloneDrive surfaces a clear re-authentication alert without deleting any local files or sync state.
 
 ---
