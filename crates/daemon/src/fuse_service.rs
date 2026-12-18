@@ -90,7 +90,7 @@ impl FuseService {
         }
     }
 
-    async fn collect_mounts(&self) -> Vec<FuseMountStatusDto> {
+    pub(crate) async fn collect_mounts(&self) -> Vec<FuseMountStatusDto> {
         let runtimes = self.orchestrator.all_runtimes().await;
         let show_shared_default = self
             .config

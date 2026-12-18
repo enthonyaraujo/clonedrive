@@ -100,7 +100,7 @@ async fn t82_desktop_notifications_and_optional_sni_tray_lifecycle() {
         &shared_cfg,
         &orchestrator,
         Arc::new(AtomicBool::new(false)),
-        tmp.path().join("mnt"),
+        clonedrive_daemon::FuseService::new(Arc::clone(&orchestrator), Arc::clone(&shared_cfg)),
         Arc::new(Notify::new()),
     )
     .await;
@@ -114,7 +114,7 @@ async fn t82_desktop_notifications_and_optional_sni_tray_lifecycle() {
         &shared_cfg,
         &orchestrator,
         Arc::new(AtomicBool::new(false)),
-        tmp.path().join("mnt"),
+        clonedrive_daemon::FuseService::new(Arc::clone(&orchestrator), Arc::clone(&shared_cfg)),
         Arc::new(Notify::new()),
     )
     .await;

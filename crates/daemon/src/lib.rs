@@ -238,13 +238,12 @@ where
     transfers_handle.wake_all_accounts().await;
 
     let tray_quit = Arc::new(tokio::sync::Notify::new());
-    let mount_root = options.paths.default_mount_root();
     let tray_outcome = start_optional_tray(
         &connection,
         &shared_config,
         &orchestrator,
         Arc::clone(&paused_flag),
-        mount_root,
+        fuse_shutdown_handle.clone(),
         Arc::clone(&tray_quit),
     )
     .await;

@@ -80,7 +80,7 @@ pub async fn start_optional_tray(
     config: &Arc<Mutex<AppConfig>>,
     orchestrator: &Arc<MultiAccountOrchestrator>,
     paused_flag: Arc<AtomicBool>,
-    mount_root: PathBuf,
+    fuse: crate::FuseService,
     quit_notify: Arc<Notify>,
 ) -> TrayStartOutcome {
     let enabled = config.lock().map_or(true, |c| c.desktop.tray_enabled);
@@ -102,7 +102,8 @@ pub async fn start_optional_tray(
         accounts,
         paused,
         paused_flag,
-        mount_root,
+        fuse,
+        orchestrator: Arc::clone(orchestrator),
         quit_notify,
     };
 
@@ -135,8 +136,50 @@ struct CloneDriveTray {
     accounts: Vec<(String, String)>,
     paused: bool,
     paused_flag: Arc<AtomicBool>,
-    mount_root: PathBuf,
+    fuse: crate::FuseService,
+    orchestrator: Arc<MultiAccountOrchestrator>,
     quit_notify: Arc<Notify>,
+}
+
+impl CloneDriveTray {
+    fn open_folder(&mut self) {
+        let accounts = Arc::clone(&self.orchestrator);
+        let fuse = self.fuse.clone();
+        tokio::spawn(async move {
+            let runtimes = accounts.all_runtimes().await;
+            let mounts = fuse
+                .collect_mounts()
+                .await
+                .into_iter()
+                .filter(|m| m.mounted)
+                .map(|m| PathBuf::from(m.mountpoint))
+                .collect();
+            // Resolve on every click, including roots added after tray startup.
+            tokio::task::spawn_blocking(move || {
+                let mut roots = Vec::new();
+                for rt in runtimes {
+                    if let Ok(db) = rt.state_db.lock()
+                        && let Ok(records) = db.list_sync_roots()
+                    {
+                        roots.extend(
+                            records
+                                .into_iter()
+                                .map(|r| (r.paused, PathBuf::from(r.local_path))),
+                        );
+                    }
+                }
+                if let Some(path) = select_folder(roots, mounts) {
+                    if open::that_detached_with_timeout(path, std::time::Duration::from_secs(2))
+                        .is_ok()
+                    {
+                        return;
+                    }
+                    tracing::warn!("desktop could not open the sync folder");
+                }
+                launch_clonedrive_gui();
+            });
+        });
+    }
 }
 
 impl ksni::Tray for CloneDriveTray {
@@ -204,7 +247,6 @@ impl ksni::Tray for CloneDriveTray {
             }
         }
 
-        let mount_root = self.mount_root.clone();
         items.push(ksni::MenuItem::Separator);
         items.push(
             CheckmarkItem {
@@ -223,11 +265,7 @@ impl ksni::Tray for CloneDriveTray {
             StandardItem {
                 label: "Open Google Drive Folder".to_owned(),
                 icon_name: "folder".to_owned(),
-                activate: Box::new(move |_| {
-                    if mount_root.exists() {
-                        let _ = open::that_detached(&mount_root);
-                    }
-                }),
+                activate: Box::new(Self::open_folder),
                 ..Default::default()
             }
             .into(),
@@ -249,6 +287,16 @@ impl ksni::Tray for CloneDriveTray {
     }
 }
 
+fn select_folder(mut roots: Vec<(bool, PathBuf)>, mut mounts: Vec<PathBuf>) -> Option<PathBuf> {
+    roots.sort();
+    mounts.sort();
+    roots
+        .into_iter()
+        .map(|(_, path)| path)
+        .chain(mounts)
+        .find(|path| path.is_absolute() && path.is_dir())
+}
+
 fn launch_clonedrive_gui() {
     let _ = Command::new("clonedrive-gui").spawn();
 }
@@ -260,5 +308,31 @@ fn build_clonedrive_tray_icon_16() -> ksni::Icon {
         width: 16,
         height: 16,
         data: PIXELS.to_vec(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folder_uses_the_live_sync_root_then_an_active_mount() {
+        let tmp = tempfile::tempdir().unwrap();
+        let missing = tmp.path().join("absent");
+        let mirror = tmp.path().join("Meus arquivos");
+        let mounted = tmp.path().join("custom mount");
+        std::fs::create_dir(&mirror).unwrap();
+        std::fs::create_dir(&mounted).unwrap();
+        let candidates = vec![(false, missing.clone()), (true, mirror.clone())];
+        assert_eq!(
+            select_folder(candidates.clone(), vec![mounted.clone()]),
+            Some(mirror.clone())
+        );
+        std::fs::remove_dir(mirror).unwrap();
+        assert_eq!(
+            select_folder(candidates, vec![mounted.clone()]),
+            Some(mounted)
+        );
+        assert_eq!(select_folder(vec![(false, missing)], vec![]), None);
     }
 }
