@@ -69,6 +69,8 @@ pub struct AccountRuntime {
     pub paths: AccountPaths,
     pub mount_dir: PathBuf,
     pub state_db: Arc<Mutex<AccountStateDb>>,
+    /// Serialize changes to a drive cursor and its local baseline, including manual IPC.
+    pub(crate) sync_lock: tokio::sync::Mutex<()>,
     pub auth: Arc<AccountAuthManager>,
     pub drive: DriveClient,
     pub pacer: AccountPacer,
@@ -152,6 +154,7 @@ impl AccountRuntime {
             paths: account_paths,
             mount_dir,
             state_db: Arc::new(Mutex::new(state_db)),
+            sync_lock: tokio::sync::Mutex::new(()),
             auth,
             drive,
             pacer: AccountPacer::new(100),
@@ -171,6 +174,7 @@ pub struct MultiAccountOrchestrator {
     credential_store: Arc<dyn CredentialStore>,
     registry: Arc<Mutex<AccountRegistryDb>>,
     runtimes: RwLock<HashMap<AccountId, Arc<AccountRuntime>>>,
+    pub(crate) sync_changed: tokio::sync::Notify,
     loopback_timeout: Duration,
     browser_hook: Option<BrowserLaunchHook>,
     transfer_engine: Arc<TransferEngine>,
@@ -239,6 +243,7 @@ impl MultiAccountOrchestrator {
             credential_store,
             registry,
             runtimes: RwLock::new(HashMap::new()),
+            sync_changed: tokio::sync::Notify::new(),
             loopback_timeout: loopback_timeout.unwrap_or(DEFAULT_LOOPBACK_TIMEOUT),
             browser_hook,
             transfer_engine,
@@ -404,11 +409,18 @@ impl MultiAccountOrchestrator {
 
         runtime.auth.store_credentials(creds).await?;
 
+        let previous = self.runtime_for(record.account_id).await;
+        let _guard = if let Some(rt) = &previous {
+            Some(rt.sync_lock.lock().await)
+        } else {
+            None
+        };
         let summary = self.build_summary(&record, Some(&runtime)).await;
         self.runtimes
             .write()
             .await
             .insert(record.account_id, runtime);
+        self.sync_changed.notify_one();
 
         tracing::info!(
             account_id = %record.account_id,
@@ -464,7 +476,9 @@ impl MultiAccountOrchestrator {
         delete_local_state: bool,
     ) -> Result<bool> {
         let runtime = self.runtimes.write().await.remove(&account_id);
+        self.sync_changed.notify_one();
         if let Some(rt) = runtime {
+            let _guard = rt.sync_lock.lock().await;
             rt.auth.logout(revoke_remote).await?;
         } else {
             let _ = self.credential_store.delete(account_id).await;

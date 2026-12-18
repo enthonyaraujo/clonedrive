@@ -73,42 +73,8 @@ async fn t54_sync_dbus_end_to_end_selective_conflict_and_mass_delete_gate() {
         }
     });
 
-    let registry = AccountRegistryDb::open(&paths.accounts_registry_db()).expect("registry");
-    let acct = registry
-        .upsert_account(
-            "google-sub-t54-dbus",
-            "t54@example.com",
-            "T54 Sync User",
-            AuthMode::Byoc.as_str(),
-            "authenticated",
-        )
-        .expect("upsert account");
-    drop(registry);
-
-    let store: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::default());
-    store
-        .save(
-            acct.account_id,
-            &StoredCredentials {
-                auth_mode: AuthMode::Byoc,
-                client_id: "t54-client.apps.googleusercontent.com".to_owned(),
-                client_secret: None,
-                access_token: SecretString::from("ya29.t54_valid_token".to_owned()),
-                refresh_token: Some(SecretString::from("1//t54_refresh".to_owned())),
-                token_type: "Bearer".to_owned(),
-                expires_at_unix: i64::MAX / 2,
-                scopes: vec!["https://www.googleapis.com/auth/drive".to_owned()],
-            },
-        )
-        .await
-        .expect("save creds");
-
     let bus_name = format!("org.clonedrive.TestSyncDbus{}", std::process::id());
-    let mut opts = DaemonOptions::with_paths_and_bus(paths, bus_name.clone());
-    opts.oauth_endpoints = OAuthEndpoints::for_local_mock(&fake_drive.base_url()).expect("oauth");
-    opts.drive_endpoints = DriveEndpoints::for_local_mock(&fake_drive.base_url()).expect("drive");
-    opts.credential_store = store;
-
+    let (opts, acct_str) = options(paths, &fake_drive, &bus_name).await;
     let (shutdown_tx, shutdown_rx) = oneshot::channel();
     let (_orch, daemon_fut) = start_daemon_with_orchestrator(opts, async move {
         let _ = shutdown_rx.await;
@@ -121,7 +87,6 @@ async fn t54_sync_dbus_end_to_end_selective_conflict_and_mass_delete_gate() {
     let sync = connect_sync_proxy_at(&conn, &bus_name)
         .await
         .expect("connect Sync1 proxy");
-    let acct_str = acct.account_id.to_string();
 
     let mut sync_stream = sync
         .receive_sync_state_changed()
@@ -346,4 +311,222 @@ async fn t54_sync_dbus_end_to_end_selective_conflict_and_mass_delete_gate() {
         .await
         .expect("daemon join")
         .expect("daemon clean shutdown");
+}
+
+async fn options(
+    paths: AppPaths,
+    fake_drive: &FakeDriveServer,
+    bus_name: &str,
+) -> (DaemonOptions, String) {
+    let registry = AccountRegistryDb::open(&paths.accounts_registry_db()).expect("registry");
+    let acct = registry
+        .upsert_account(
+            "google-sub-t54-dbus",
+            "t54@example.com",
+            "T54 Sync User",
+            AuthMode::Byoc.as_str(),
+            "authenticated",
+        )
+        .expect("upsert account");
+    drop(registry);
+
+    let store: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::default());
+    store
+        .save(
+            acct.account_id,
+            &StoredCredentials {
+                auth_mode: AuthMode::Byoc,
+                client_id: "t54-client.apps.googleusercontent.com".to_owned(),
+                client_secret: None,
+                access_token: SecretString::from("ya29.t54_valid_token".to_owned()),
+                refresh_token: Some(SecretString::from("1//t54_refresh".to_owned())),
+                token_type: "Bearer".to_owned(),
+                expires_at_unix: i64::MAX / 2,
+                scopes: vec!["https://www.googleapis.com/auth/drive".to_owned()],
+            },
+        )
+        .await
+        .expect("save creds");
+
+    let mut opts = DaemonOptions::with_paths_and_bus(paths, bus_name.to_owned());
+    opts.oauth_endpoints = OAuthEndpoints::for_local_mock(&fake_drive.base_url()).expect("oauth");
+    opts.drive_endpoints = DriveEndpoints::for_local_mock(&fake_drive.base_url()).expect("drive");
+    opts.credential_store = store;
+
+    (opts, acct.account_id.to_string())
+}
+
+async fn eventually(step: &str, mut condition: impl FnMut() -> bool) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !condition() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("automatic sync did not converge: {step}"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+#[allow(clippy::too_many_lines)]
+async fn automatic_sync_works_without_gui_or_manual_trigger() {
+    if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+        return;
+    }
+    let tmp = TempDir::new().unwrap();
+    let paths = AppPaths::from_roots(
+        tmp.path().join("config"),
+        tmp.path().join("state"),
+        tmp.path().join("cache"),
+        tmp.path().join("runtime"),
+    );
+    paths.ensure_base_dirs().unwrap();
+    let mut config = clonedrive_core::AppConfig::default();
+    config.sync.poll_interval_secs = 2;
+    config.save_atomic(&paths.config_file()).unwrap();
+    let drive = FakeDriveServer::start().await;
+    drive.with_state(|st| {
+        st.seed_file(
+            "remote",
+            "remote.txt",
+            "root",
+            "text/plain",
+            b"one".to_vec(),
+            None,
+        );
+        st.seed_file(
+            "ignored",
+            "ignored.tmp",
+            "root",
+            "text/plain",
+            b"ignore".to_vec(),
+            None,
+        );
+    });
+    let bus_name = format!("org.clonedrive.AutoSync{}", std::process::id());
+    let (opts, account) = options(paths, &drive, &bus_name).await;
+    let (stop, wait) = oneshot::channel();
+    let (_, run) = start_daemon_with_orchestrator(opts.clone(), async move {
+        let _ = wait.await;
+    })
+    .await
+    .unwrap();
+    let task = tokio::spawn(run);
+    let connection = zbus::Connection::session().await.unwrap();
+    let proxy = connect_sync_proxy_at(&connection, &bus_name).await.unwrap();
+    let folder = tmp.path().join("mirror");
+    let root = proxy
+        .add_sync_root(
+            &account,
+            "my_drive",
+            "root",
+            folder.to_str().unwrap(),
+            "mirror",
+            vec![],
+            vec![],
+        )
+        .await
+        .unwrap();
+    assert!(
+        proxy
+            .add_sync_root(
+                &account,
+                "my_drive",
+                "root",
+                folder.to_str().unwrap(),
+                "mirror",
+                vec![],
+                vec![]
+            )
+            .await
+            .is_err()
+    );
+    let remote = folder.join("remote.txt");
+    eventually("initial download", || {
+        fs::read(&remote).is_ok_and(|v| v == b"one")
+    })
+    .await;
+    assert!(!folder.join("ignored.tmp").exists());
+    let local = folder.join("created.txt");
+    fs::write(&local, b"new").unwrap();
+    let uploaded = |bytes: &[u8]| {
+        drive.with_state(|st| {
+            st.files
+                .values()
+                .any(|f| f.name == "created.txt" && f.content == bytes)
+        })
+    };
+    eventually("local creation", || uploaded(b"new")).await;
+    fs::write(&local, b"two").unwrap();
+    tokio::time::timeout(
+        Duration::from_millis(1800),
+        eventually("local edit", || uploaded(b"two")),
+    )
+    .await
+    .expect("a local edit must wake the watcher before the next scheduled poll");
+    drive.with_state(|st| {
+        st.update_file_content_remote("remote", b"edited".to_vec())
+            .unwrap();
+    });
+    eventually("remote edit", || {
+        fs::read(&remote).is_ok_and(|v| v == b"edited")
+    })
+    .await;
+    proxy
+        .set_sync_paused(&account, &root.root_id, true)
+        .await
+        .unwrap();
+    fs::write(&local, b"paused").unwrap();
+    tokio::time::sleep(Duration::from_millis(2400)).await;
+    assert!(uploaded(b"two"));
+    proxy
+        .set_sync_paused(&account, &root.root_id, false)
+        .await
+        .unwrap();
+    eventually("resume", || uploaded(b"paused")).await;
+    stop.send(()).unwrap();
+    task.await.unwrap().unwrap();
+    drop(proxy);
+    fs::write(&local, b"during shutdown").unwrap();
+    let (stop, wait) = oneshot::channel();
+    let (_, run) = start_daemon_with_orchestrator(opts, async move {
+        let _ = wait.await;
+    })
+    .await
+    .unwrap();
+    let proxy = connect_sync_proxy_at(&connection, &bus_name).await.unwrap();
+    let mut events = proxy.receive_sync_state_changed().await.unwrap();
+    let task = tokio::spawn(run);
+    eventually("restart", || uploaded(b"during shutdown")).await;
+    // Finish this pass before replacing its local input with a symlink.
+    tokio::time::timeout(Duration::from_secs(5), next_sync_signal(&mut events))
+        .await
+        .expect("missing restart commit signal")
+        .unwrap();
+    let saved = tmp.path().join("outside");
+    fs::rename(&local, &saved).unwrap();
+    std::os::unix::fs::symlink(&saved, &local).unwrap();
+    tokio::time::sleep(Duration::from_millis(2400)).await;
+    assert_eq!(
+        proxy.list_mass_delete_gates(&account).await.unwrap().len(),
+        0
+    );
+    assert!(uploaded(b"during shutdown"));
+    fs::remove_file(&local).unwrap();
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let gates = proxy.list_mass_delete_gates(&account).await.unwrap();
+    assert_eq!(
+        gates.len(),
+        1,
+        "exactly one gate must remain until explicit confirmation"
+    );
+    drive.with_state(|st| assert!(st.files.values().all(|f| !f.trashed)));
+    proxy
+        .remove_sync_root(&account, &root.root_id)
+        .await
+        .unwrap();
+    fs::write(&local, b"unlinked").unwrap();
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+    assert!(!uploaded(b"unlinked"));
+    stop.send(()).unwrap();
+    task.await.unwrap().unwrap();
 }

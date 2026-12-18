@@ -77,7 +77,10 @@ impl TransfersService {
     /// Spawns the reactive `<= 10 Hz` batched `TransferProgress` D-Bus signal emitter.
     ///
     /// Sleeps indefinitely when the queue is idle (zero timers, zero D-Bus traffic, zero GUI wakeups).
-    pub fn spawn_signal_emitter(&self, connection: zbus::Connection) {
+    pub fn spawn_signal_emitter(
+        &self,
+        connection: zbus::Connection,
+    ) -> tokio::task::JoinHandle<()> {
         let service = self.clone();
         let mut progress_rx = self.orchestrator.transfer_engine().subscribe_progress();
         let live_speeds = Arc::clone(&self.live_speeds);
@@ -137,7 +140,7 @@ impl TransfersService {
                     tracing::debug!(error = %err, "failed to emit TransferProgress signal");
                 }
             }
-        });
+        })
     }
 
     async fn resolve_runtime(

@@ -91,6 +91,7 @@ impl DaemonService {
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> zbus::fdo::Result<bool> {
         self.paused.store(paused, Ordering::SeqCst);
+        self.orchestrator.sync_changed.notify_one();
         let status = self.snapshot_status();
         tracing::info!(paused, "updated daemon pause state via D-Bus");
         let _ = Self::status_changed(&emitter, status).await;
@@ -111,6 +112,7 @@ impl DaemonService {
                 .lock()
                 .map_err(|_| zbus::fdo::Error::Failed("config lock poisoned".to_owned()))?;
             *guard = reloaded;
+            self.orchestrator.sync_changed.notify_one();
         }
 
         tracing::info!(

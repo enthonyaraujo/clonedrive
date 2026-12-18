@@ -102,6 +102,7 @@ impl SystemLifecycleCoordinator {
             let mut changes_detected = 0_usize;
 
             for rt in runtimes {
+                let _guard = rt.sync_lock.lock().await;
                 let mut drive_ids = vec![DriveId::my_drive()];
                 if let Ok(db) = rt.state_db.lock()
                     && let Ok(shared_drives) = db.list_shared_drives()
@@ -135,6 +136,7 @@ impl SystemLifecycleCoordinator {
                 }
             }
 
+            self.orchestrator.sync_changed.notify_one();
             if let Some(ref transfers) = self.transfers {
                 transfers.wake_all_accounts().await;
             }

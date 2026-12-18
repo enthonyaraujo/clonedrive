@@ -177,7 +177,7 @@ pub struct DesktopConfig {
 impl Default for DesktopConfig {
     fn default() -> Self {
         Self {
-            autostart_enabled: false,
+            autostart_enabled: true,
             notifications_enabled: true,
             notify_batch_complete: false,
             tray_enabled: true,

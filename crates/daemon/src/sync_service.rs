@@ -19,13 +19,17 @@ use zbus::object_server::SignalEmitter;
 /// with strictly reactive D-Bus signals (zero idle emissions).
 #[derive(Debug, Clone)]
 pub struct SyncService {
-    orchestrator: Arc<MultiAccountOrchestrator>,
+    pub(crate) orchestrator: Arc<MultiAccountOrchestrator>,
+    registration: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl SyncService {
     /// Creates a new `SyncService` bound to `orchestrator`.
-    pub const fn new(orchestrator: Arc<MultiAccountOrchestrator>) -> Self {
-        Self { orchestrator }
+    pub fn new(orchestrator: Arc<MultiAccountOrchestrator>) -> Self {
+        Self {
+            orchestrator,
+            registration: Arc::default(),
+        }
     }
 
     async fn resolve_runtime(
@@ -118,7 +122,7 @@ impl SyncService {
         Ok(status)
     }
 
-    async fn emit_sync_state(&self, emitter: &SignalEmitter<'_>) {
+    pub(crate) async fn emit_sync_state(&self, emitter: &SignalEmitter<'_>) {
         if let Ok(snapshot) = self.collect_status("").await
             && let Err(err) = Self::sync_state_changed(emitter, snapshot).await
         {
@@ -146,6 +150,9 @@ impl SyncService {
         selected_subtrees: Vec<String>,
     ) -> fdo::Result<SyncRootDto> {
         let rt = self.resolve_runtime(account_id).await?;
+        let _guard = rt.sync_lock.lock().await;
+        // Serialize registration across accounts so two workers cannot claim the same files.
+        let _registration = self.registration.lock().await;
         let trimmed_path = local_path.trim();
         if trimmed_path.is_empty() {
             return Err(fdo::Error::InvalidArgs(
@@ -171,7 +178,24 @@ impl SyncService {
         let guard = SyncPathGuard::new(path_ref).map_err(|e| {
             fdo::Error::InvalidArgs(format!("invalid or unsafe local sync root: {e}"))
         })?;
-        let canonical_local_path = guard.canonical_root().to_string_lossy().into_owned();
+        let candidate = guard.canonical_root();
+        for account in self.orchestrator.all_runtimes().await {
+            let roots = account
+                .state_db
+                .lock()
+                .map_err(|_| fdo::Error::Failed("account state DB lock poisoned".into()))?
+                .list_sync_roots()
+                .map_err(|e| fdo::Error::Failed(format!("failed to check sync folders: {e}")))?;
+            if roots.iter().any(|root| {
+                let other = Path::new(&root.local_path);
+                candidate.starts_with(other) || other.starts_with(candidate)
+            }) {
+                return Err(fdo::Error::InvalidArgs(
+                    "Choose a separate folder outside existing sync folders".into(),
+                ));
+            }
+        }
+        let canonical_local_path = candidate.to_string_lossy().into_owned();
 
         let parsed_mode = parse_sync_mode(mode)?;
         let normalized_drive = if drive_id.trim().is_empty() {
@@ -215,6 +239,7 @@ impl SyncService {
         }
 
         let dto = root_to_dto(&rt.account_id.to_string(), record, 0);
+        self.orchestrator.sync_changed.notify_one();
         self.emit_sync_state(&emitter).await;
         Ok(dto)
     }
@@ -226,6 +251,7 @@ impl SyncService {
         root_id: &str,
     ) -> fdo::Result<bool> {
         let rt = self.resolve_runtime(account_id).await?;
+        let _guard = rt.sync_lock.lock().await;
         let removed = {
             let mut db = rt
                 .state_db
@@ -247,6 +273,7 @@ impl SyncService {
         };
 
         if removed {
+            self.orchestrator.sync_changed.notify_one();
             self.emit_sync_state(&emitter).await;
         }
         Ok(removed)
@@ -262,6 +289,7 @@ impl SyncService {
         selected_subtrees: Vec<String>,
     ) -> fdo::Result<SyncRootDto> {
         let rt = self.resolve_runtime(account_id).await?;
+        let _guard = rt.sync_lock.lock().await;
         let parsed_mode = parse_sync_mode(mode)?;
         let clean_excludes = clean_string_list(exclude_rules);
         let clean_subtrees = clean_string_list(selected_subtrees);
@@ -304,6 +332,7 @@ impl SyncService {
         };
 
         let dto = root_to_dto(&rt.account_id.to_string(), updated, tracked_count);
+        self.orchestrator.sync_changed.notify_one();
         self.emit_sync_state(&emitter).await;
         Ok(dto)
     }
@@ -324,6 +353,7 @@ impl SyncService {
 
         let mut affected_total: u64 = 0;
         for rt in runtimes {
+            let _guard = rt.sync_lock.lock().await;
             let mut db = rt
                 .state_db
                 .lock()
@@ -349,6 +379,7 @@ impl SyncService {
         }
 
         if affected_total > 0 {
+            self.orchestrator.sync_changed.notify_one();
             self.emit_sync_state(&emitter).await;
         }
         Ok(affected_total)
@@ -370,6 +401,7 @@ impl SyncService {
         let mut matched_any = false;
 
         for rt in runtimes {
+            let _guard = rt.sync_lock.lock().await;
             let roots = {
                 let db = rt
                     .state_db
@@ -411,6 +443,7 @@ impl SyncService {
             )));
         }
 
+        self.orchestrator.sync_changed.notify_one();
         self.emit_sync_state(&emitter).await;
         Ok(summaries)
     }
@@ -458,6 +491,7 @@ impl SyncService {
         }
 
         let rt = self.resolve_runtime(account_id).await?;
+        let _guard = rt.sync_lock.lock().await;
         let (conflict, root_opt) = {
             let db = rt
                 .state_db
@@ -503,6 +537,7 @@ impl SyncService {
         };
 
         if resolved {
+            self.orchestrator.sync_changed.notify_one();
             self.emit_sync_state(&emitter).await;
         }
         Ok(resolved)
@@ -541,6 +576,7 @@ impl SyncService {
         confirm_delete: bool,
     ) -> fdo::Result<SyncRunSummaryDto> {
         let rt = self.resolve_runtime(account_id).await?;
+        let _guard = rt.sync_lock.lock().await;
         let (gate, root) = {
             let db = rt
                 .state_db
@@ -590,6 +626,7 @@ impl SyncService {
                     ),
                 );
             }
+            self.orchestrator.sync_changed.notify_one();
             self.emit_sync_state(&emitter).await;
             return Ok(SyncRunSummaryDto {
                 root_id: gate.root_id,
@@ -639,6 +676,7 @@ impl SyncService {
                 ))
             })?;
 
+        self.orchestrator.sync_changed.notify_one();
         self.emit_sync_state(&emitter).await;
         Ok(report_to_dto(&active_root.root_id, report))
     }

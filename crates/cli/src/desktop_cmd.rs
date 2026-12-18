@@ -52,6 +52,13 @@ pub(crate) fn handle_autostart_command(action: AutostartCommand, json: bool) -> 
             .context("failed to disable clonedrived login autostart")?,
     };
 
+    if !matches!(action, AutostartCommand::Status) {
+        // Keep the explicit opt-out across daemon restarts.
+        let path = clonedrive_core::AppPaths::resolve()?.config_file();
+        let mut config = clonedrive_core::AppConfig::load_or_default(&path)?;
+        config.desktop.autostart_enabled = status.enabled;
+        config.save_atomic(&path)?;
+    }
     if json {
         println!("{}", serde_json::to_string_pretty(&status)?);
     } else {

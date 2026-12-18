@@ -3,6 +3,7 @@
 //! Headless Linux user daemon (`clonedrived`) serving D-Bus IPC and coordinating isolated
 //! per-account runtimes independently of the GUI (`LNX-02`, `LNX-03`, `AUTH-06`).
 
+mod automatic_sync;
 pub mod files_service;
 pub mod fuse_service;
 pub mod lifecycle;
@@ -225,7 +226,7 @@ where
         .name(bus_name)
         .serve_at(object_path, service)
         .serve_at(files_path, files_service)
-        .serve_at(sync_path, sync_service)
+        .serve_at(sync_path, sync_service.clone())
         .serve_at(offline_path, offline_service)
         .serve_at(fuse_path, fuse_service)
         .serve_at(transfers_path, transfers_service)
@@ -233,7 +234,7 @@ where
         .await
         .context("failed to build session D-Bus connection (is DBUS_SESSION_BUS_ADDRESS set?)")?;
 
-    transfers_handle.spawn_signal_emitter(connection.clone());
+    let progress_task = transfers_handle.spawn_signal_emitter(connection.clone());
     transfers_handle.wake_all_accounts().await;
 
     let tray_quit = Arc::new(tokio::sync::Notify::new());
@@ -242,7 +243,7 @@ where
         &connection,
         &shared_config,
         &orchestrator,
-        paused_flag,
+        Arc::clone(&paused_flag),
         mount_root,
         Arc::clone(&tray_quit),
     )
@@ -262,15 +263,28 @@ where
         "clonedrived started on session D-Bus"
     );
 
+    let login = (options.bus_name == BUS_NAME
+        && options.paths.config_dir() == AppPaths::resolve()?.config_dir())
+    .then(clonedrive_core::AutostartManager::resolve_default);
     let orchestrator_shutdown = Arc::clone(&orchestrator);
     let run_fut = async move {
         let _lock_guard = instance_lock;
-        tokio::select! {
-            () = shutdown => {}
-            () = tray_quit.notified() => {
-                tracing::info!("quit requested from optional SNI tray menu");
-            }
-        }
+        automatic_sync::run(
+            sync_service,
+            connection.clone(),
+            paused_flag,
+            shared_config,
+            login,
+            async move {
+                tokio::select! {
+                    () = shutdown => {}
+                    () = tray_quit.notified() => {
+                        tracing::info!("quit requested from optional SNI tray menu");
+                    }
+                }
+            },
+        )
+        .await;
         tracing::info!("shutdown signal received; stopping clonedrived cleanly");
         logind_watcher.abort();
         if let Some(tray) = tray_handle {
@@ -278,7 +292,9 @@ where
         }
         let _ = tokio::task::spawn_blocking(move || fuse_shutdown_handle.unmount_all()).await;
         orchestrator_shutdown.transfer_engine().shutdown();
-        drop(connection);
+        progress_task.abort();
+        let _ = progress_task.await;
+        let _ = connection.close().await;
         Ok(())
     };
 
