@@ -12,7 +12,7 @@ CloneDrive separates background orchestration from the desktop interface:
 - **`clonedrive-cli`** provides complete scriptable automation (`--json`), shell completions (`bash`, `zsh`, `fish`), and offline diagnostics (`doctor`).
 
 ### Enabling Automatic Startup on Login
-- **GUI:** Open **Settings -> Linux Desktop Integration** and toggle **Start background daemon on login**.
+- **GUI:** Open **Accounts & Settings → Linux Desktop Integration** and toggle **Start background daemon on login**.
 - **CLI:**
   ```bash
   clonedrive-cli autostart enable
@@ -32,9 +32,9 @@ CloneDrive separates background orchestration from the desktop interface:
 
 CloneDrive supports multiple strictly isolated Google accounts (separate `0700` state/cache directories, SQLite WAL databases, Secret Service entries, API pacers, and FUSE mountpoints), with each user providing their own Google Cloud Desktop OAuth credentials:
 
-1. Create a Desktop OAuth Client ID and Client Secret in Google Cloud Console (see [docs/security/OAUTH_BYOC_GUIDE.md](security/OAUTH_BYOC_GUIDE.md)).
-2. Open **Accounts** (`Ctrl+9`) in `clonedrive-gui` (or run `clonedrive-cli auth login --mode byoc --client-id <CLIENT_ID> --client-secret-env <ENV_VAR>`), paste your **Client ID** and **Client Secret**, and click **Sign in with Google Browser**.
-3. Complete the browser OAuth 2.0 + PKCE (`S256`) loopback sign-in on `127.0.0.1`.
+1. Start `clonedrive-gui`. With no linked accounts, the connection form opens automatically. If the service is unavailable, start it with `systemctl --user start clonedrived.service` and select **Reconnect**. For a source build, run `target/release/clonedrived` in the same desktop session.
+2. Expand **Where do I get these credentials?** to open Google Cloud and follow the [Desktop OAuth guide](security/OAUTH_BYOC_GUIDE.md). Paste the **Client ID** and **Client secret** from the same desktop client. Select **My project is in testing** if applicable.
+3. Choose **Continue in browser**. Sign in to Google only in the browser. After authorization, the overview opens automatically. Select **Choose folders** to configure sync, or **My Drive** to browse files. Add another account under **Accounts & Settings** (`Ctrl+9`).
 4. Tokens are persisted exclusively inside your Linux Freedesktop Secret Service (`oo7` / GNOME Keyring / KWallet). CloneDrive fails closed and never writes plaintext OAuth tokens to disk.
 
 > **Testing Mode Caveat:** Personal Google Cloud apps left in External `Testing` status expire refresh tokens after 7 days. CloneDrive surfaces a clear re-authentication alert without deleting any local files or sync state.
@@ -43,7 +43,7 @@ CloneDrive supports multiple strictly isolated Google accounts (separate `0700` 
 
 ## 3. Cloud File Manager & Google Workspace Documents
 
-- Browse **My Files**, **Shared Drives**, **Shared**, **Recents**, **Starred**, and **Trash** directly inside `clonedrive-gui` or via `clonedrive-cli ls` / `search`.
+- Browse **My Drive**, **Shared Drives**, **Shared**, **Recents**, **Starred**, and **Trash** directly inside `clonedrive-gui` or via `clonedrive-cli ls` / `search`.
 - **Binary files** support resumable chunked upload/download with streaming SHA-256/MD5 verification and bandwidth limits.
 - **Google Workspace documents** (Docs, Sheets, Slides, Drawings, Forms) have no binary content on Google's servers:
   - Export up to 10 MiB via `files.export` (plus best-effort streaming `exportLinks` fallback with HTML redirect detection and byte-cap guard).
@@ -54,7 +54,7 @@ CloneDrive supports multiple strictly isolated Google accounts (separate `0700` 
 
 ## 4. Bidirectional Folder Sync & Conflict Safety
 
-Configure one or more local sync roots under **Sync & Mounts** (or `clonedrive-cli sync roots add`):
+Configure one or more local sync roots under **Sync → Add Sync Folder** (or `clonedrive-cli sync roots add`):
 - **Mirror or Selective Subtree Sync:** Deselecting a remote folder removes only its local mirror copy — it **never** deletes files from Google Drive (`SYNC-02`).
 - **Exclusion Rules (`.clonedriveignore`):** Standard `.gitignore`-style patterns plus safe defaults excluding editor swap/temp files.
 - **Two-Stage Conflict Defense (`T-T03`):** CloneDrive never silently overwrites concurrent edits. Both pre-flight `headRevisionId` checks and post-upload `revisions.list` lineage checks preserve conflicting versions deterministically and surface guided resolution (**Keep Both**, **Keep Local**, **Keep Remote**) in GUI and CLI.
@@ -64,8 +64,8 @@ Configure one or more local sync roots under **Sync & Mounts** (or `clonedrive-c
 
 ## 5. Offline Pinning & Bounded Local Cache
 
-- Pin individual files or entire folders recursively for guaranteed zero-network offline availability via **My Files -> Pin for Offline** or `clonedrive-cli offline pin <file_id>`.
-- Configure cache limits (`max_cache_bytes`, `min_free_space_bytes`) in **Settings** or `clonedrive-cli config set`.
+- Pin individual files or entire folders recursively for guaranteed zero-network offline availability via **My Drive -> Pin for Offline** or `clonedrive-cli offline pin <file_id>`.
+- Configure cache limits (`max_cache_bytes`, `min_free_space_bytes`) in **Accounts & Settings** or `clonedrive-cli config set`.
 - Two-phase LRU eviction strictly protects pinned files (`pinned=1`), unsynced dirty edits (`dirty=1`), and open FUSE file handles.
 
 ---
@@ -73,7 +73,7 @@ Configure one or more local sync roots under **Sync & Mounts** (or `clonedrive-c
 ## 6. Virtual Drive (FUSE3 — Unprivileged)
 
 Mount your entire Google Drive at `~/Google Drive/<account>/` without root privileges (`fuser` + `fusermount3`, `0700`, owner-only ACL):
-- **Mount / Unmount:** Use **Settings -> Virtual Drive (FUSE3)** or `clonedrive-cli mount mount` / `clonedrive-cli mount unmount`.
+- **Mount / Unmount:** Use **Accounts & Settings → Virtual Drive (FUSE3)** or `clonedrive-cli mount mount` / `clonedrive-cli mount unmount`.
 - **On-Demand Streaming:** Opening large files streams only requested byte ranges (`1 MiB -> 32 MiB` adaptive prefetch with sparse disk allocation).
 - **Workspace Stubs (`.gdoc`, `.gsheet`, `.gslides`):** Double-clicking a stub in Nautilus/Dolphin/Thunar invokes `org.clonedrive.WorkspaceOpener.desktop` (`clonedrive-cli open-stub %f`), which strictly validates the HTTPS URL before launching your browser.
 - **Safe Write-Back (Phase 07b RW):** Local edits stage to `dirty=1` blobs at native disk speed, upload after a short debounce with 2-stage TOCTOU conflict defense, support `unlink`-while-open and editor atomic safe-saves (LibreOffice, Vim, VS Code), and move deletions to Drive Trash.

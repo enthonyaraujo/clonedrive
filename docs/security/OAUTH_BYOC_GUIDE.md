@@ -38,10 +38,10 @@ Although RFC 8252 describes installed Desktop applications as public clients pro
 ## 4. Linking an Account in CloneDrive
 
 ### Via Native GUI (`clonedrive-gui`)
-1. Open the **Accounts** view (`Ctrl+9`).
-2. Select **BYOC (Own Cloud Project)** or **Personal / Testing Mode**.
+1. Open CloneDrive. The first launch shows the connection form. For additional accounts, open **Accounts & Settings** (`Ctrl+9`) and expand the connection form.
+2. Select **My project is in testing** for a personal testing project. Leave it unchecked for regular BYOC.
 3. Enter your **Client ID** and **Client Secret** (masked in UI, never written to `config.toml` or logs).
-4. Click **Sign in with Google Browser**. Your default Linux browser opens `https://accounts.google.com/o/oauth2/v2/auth` directly via OAuth 2.0 + PKCE (`S256`) and a single-use `http://127.0.0.1:<ephemeral-port>/callback` listener (180 s timeout).
+4. Click **Continue in browser**. Your default Linux browser opens `https://accounts.google.com/o/oauth2/v2/auth` directly via OAuth 2.0 + PKCE (`S256`) and a single-use `http://127.0.0.1:<ephemeral-port>/callback` listener (180 s timeout).
 
 ### Via CLI (`clonedrive-cli`)
 ```bash

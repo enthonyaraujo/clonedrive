@@ -168,3 +168,15 @@
 | Scope | Implementation | Verification |
 | :--- | :--- | :--- |
 | `LNX-01`, `XFER-05`, `XFER-06`, `SYNC-02` | Native overview includes the existing transfer queue and bandwidth controls. Accounts and settings share one destination. File navigation, sync safety dialogs, and the native tray retain their existing handlers. | Formatting, workspace check, strict Clippy, desktop build, and both dependency audits passed. The application launched under Wayland and XWayland. The local workspace run passed 126 tests and hit eight FUSE mount permission failures. |
+
+## First launch and account navigation (2026-12-18, local v1.0.0)
+
+| Scope | Implementation | Verification |
+| :--- | :--- | :--- |
+| `LNX-01`, `AUTH-07` | An empty account registry opens a localized connection form with Desktop OAuth instructions, masked input and browser handoff. A failed service connection has a separate recovery screen. Storage loads for the selected account. | Native light and dark launch checks on Fedora with a temporary profile and isolated session bus. Inspected the service-unavailable state. Unit tests cover credential format, applied theme contrast and account changes. No live Google login was performed. |
+| `SYNC-02`, `XFER-05`, `XFER-06`, `PERF-08` | The overview opens folder setup. Sync actions use the existing sync service. Conditional transfer controls preserve widget identity when progress disappears. Invalid bandwidth input cannot silently clear a limit. | All nine desktop tests passed, including transfer completion and the mass-deletion confirmation scenario. The final three-second release check showed zero unsolicited repaints on Wayland and X11, with one input-driven frame on X11. |
+| `REL-06` | Local RPM, DEB and Arch packages built from the release binaries. | All three SHA-256 checks passed. The RPM GUI build ID matched the optimized binary. The other two GUI payloads matched byte-for-byte. No package was installed or published. |
+
+REA inspected the local installer resources statically. The installer SHA-256 matched the Stage 00 reference in [Technical Research](../research/TECHNICAL_RESEARCH.md). The resource inventory distinguishes welcome, sign-in and completion states. No Windows executable was run and no proprietary assets were imported.
+
+Formatting, workspace check, strict Clippy, Cargo Audit and Cargo Deny passed. Cargo Audit reported three allowed maintenance warnings. The complete workspace run passed 139 tests, skipped the opt-in 24-hour soak and failed eight FUSE integration tests at mount time with `fusermount3: mount failed: Operation not permitted`. Mounted-drive behavior still needs verification on a host that permits FUSE.

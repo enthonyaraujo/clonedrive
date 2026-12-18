@@ -4,7 +4,7 @@ Native Linux Google Drive client written in Rust.
 
 ## Highlights
 
-- **Direct Google OAuth 2.0 + PKCE (`S256`) (BYOC & Personal Mode)** — each user supplies their own Google Cloud Desktop Client ID and Client Secret in the Accounts view or CLI, with local `127.0.0.1` loopback callback, no intermediary servers, and encrypted token storage in Freedesktop Secret Service (`oo7`).
+- **Direct Google OAuth 2.0 + PKCE (`S256`) (BYOC & Personal Mode)** — each user supplies their own Google Cloud Desktop Client ID and Client Secret in the connection form or CLI, with local `127.0.0.1` loopback callback, no intermediary servers, and encrypted token storage in Freedesktop Secret Service (`oo7`).
 - **Headless daemon (`clonedrived`)** — background sync, resumable transfers, and unprivileged FUSE3 virtual drive with SQLite WAL state and crash-safe journaling.
 - **Native desktop UI (`clonedrive-gui`)** — lightweight `egui`/`eframe` interface communicating with the daemon over D-Bus (`org.clonedrive.*`), with zero idle repaints.
 - **CLI (`clonedrive-cli`)** — command-line control (`clonedrive-cli auth login`, sync, files, FUSE mount) and offline diagnostics.
@@ -13,7 +13,10 @@ Native Linux Google Drive client written in Rust.
 ## Quick Start
 
 1. Create a Google Cloud Desktop OAuth Client ID and Client Secret (see [docs/security/OAUTH_BYOC_GUIDE.md](docs/security/OAUTH_BYOC_GUIDE.md)).
-2. Open `clonedrive-gui` (**Accounts**) or sign in via CLI:
+2. Open `clonedrive-gui` and paste both values on the welcome screen. Select **Continue in browser** to authorize access.
+3. Open **My Drive** to browse your files or **Choose folders** to set up sync. See the [user guide](docs/USER_GUIDE.md) for service recovery and additional accounts.
+
+To sign in from the CLI instead, run
 
 ```bash
 export CLONEDRIVE_BYOC_SECRET="your-desktop-client-secret"
