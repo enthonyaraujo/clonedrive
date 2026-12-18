@@ -34,7 +34,7 @@ impl Spacing {
     pub(crate) const MD: f32 = 12.0;
     pub(crate) const LG: f32 = 16.0;
     pub(crate) const XL: f32 = 24.0;
-    pub(crate) const SIDEBAR_WIDTH: f32 = 232.0;
+    pub(crate) const SIDEBAR_WIDTH: f32 = 238.0;
     pub(crate) const INTERACTIVE_MIN_HEIGHT: f32 = 38.0;
 }
 
@@ -58,6 +58,7 @@ pub(crate) struct BadgeColors {
 /// Original `clonedrive` color token palette (Light & Dark, WCAG AA >= 4.5:1 text contrast).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Palette {
+    pub(crate) hero: Color32,
     pub(crate) bg_canvas: Color32,
     pub(crate) bg_sidebar: Color32,
     pub(crate) bg_surface: Color32,
@@ -91,18 +92,19 @@ impl Palette {
     /// Crisp Nordic-slate Linux light palette.
     pub(crate) const fn light() -> Self {
         Self {
-            bg_canvas: Color32::from_rgb(0xF6, 0xF8, 0xFC),
-            bg_sidebar: Color32::from_rgb(0xF6, 0xF8, 0xFC),
-            bg_surface: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-            bg_surface_elevated: Color32::from_rgb(0xF2, 0xF5, 0xF9),
-            border_subtle: Color32::from_rgb(0xD8, 0xDE, 0xE9),
+            hero: Color32::from_rgb(0xeb, 0xf3, 0xff),
+            bg_canvas: Color32::from_rgb(0xf4, 0xf7, 0xfb),
+            bg_sidebar: Color32::from_rgb(0xf4, 0xf7, 0xfb),
+            bg_surface: Color32::from_rgb(0xff, 0xff, 0xff),
+            bg_surface_elevated: Color32::from_rgb(0xf1, 0xf5, 0xfa),
+            border_subtle: Color32::from_rgb(0xe2, 0xe7, 0xee),
             border_strong: Color32::from_rgb(0xBC, 0xC6, 0xD6),
-            text_primary: Color32::from_rgb(0x1F, 0x1F, 0x1F),
-            text_secondary: Color32::from_rgb(0x4B, 0x55, 0x63),
+            text_primary: Color32::from_rgb(0x19, 0x22, 0x34),
+            text_secondary: Color32::from_rgb(0x54, 0x62, 0x77),
             text_muted: Color32::from_rgb(0x5B, 0x67, 0x7A),
-            accent: Color32::from_rgb(0x0B, 0x57, 0xD0),
+            accent: Color32::from_rgb(0x15, 0x59, 0xbf),
             accent_hover: Color32::from_rgb(0x17, 0x4E, 0xB0),
-            accent_tint: Color32::from_rgb(0xC2, 0xE7, 0xFF),
+            accent_tint: Color32::from_rgb(0xdc, 0xea, 0xff),
             accent_on_fill: Color32::WHITE,
             synced: BadgeColors {
                 fg: Color32::from_rgb(0x15, 0x73, 0x47),
@@ -140,18 +142,19 @@ impl Palette {
     /// Carbon-graphite native Linux dark palette.
     pub(crate) const fn dark() -> Self {
         Self {
-            bg_canvas: Color32::from_rgb(0x1B, 0x1B, 0x1F),
-            bg_sidebar: Color32::from_rgb(0x1B, 0x1B, 0x1F),
-            bg_surface: Color32::from_rgb(0x12, 0x13, 0x16),
-            bg_surface_elevated: Color32::from_rgb(0x24, 0x26, 0x2B),
-            border_subtle: Color32::from_rgb(0x33, 0x35, 0x3B),
+            hero: Color32::from_rgb(0x20, 0x2f, 0x46),
+            bg_canvas: Color32::from_rgb(0x14, 0x16, 0x1a),
+            bg_sidebar: Color32::from_rgb(0x14, 0x16, 0x1a),
+            bg_surface: Color32::from_rgb(0x1d, 0x20, 0x25),
+            bg_surface_elevated: Color32::from_rgb(0x2a, 0x2e, 0x36),
+            border_subtle: Color32::from_rgb(0x36, 0x3c, 0x46),
             border_strong: Color32::from_rgb(0x3B, 0x45, 0x59),
-            text_primary: Color32::from_rgb(0xED, 0xF1, 0xF7),
-            text_secondary: Color32::from_rgb(0xB4, 0xBE, 0xCA),
+            text_primary: Color32::from_rgb(0xf0, 0xf3, 0xfa),
+            text_secondary: Color32::from_rgb(0xb3, 0xbd, 0xcd),
             text_muted: Color32::from_rgb(0x8B, 0x97, 0xA8),
-            accent: Color32::from_rgb(0xA8, 0xC7, 0xFA),
+            accent: Color32::from_rgb(0x91, 0xbc, 0xff),
             accent_hover: Color32::from_rgb(0x7D, 0xB1, 0xFF),
-            accent_tint: Color32::from_rgb(0x06, 0x46, 0x5D),
+            accent_tint: Color32::from_rgb(0x23, 0x3d, 0x63),
             accent_on_fill: Color32::from_rgb(0x0D, 0x14, 0x22),
             synced: BadgeColors {
                 fg: Color32::from_rgb(0x6E, 0xE7, 0xB7),
@@ -243,9 +246,17 @@ pub(crate) fn apply_theme(ctx: &Context, theme: ResolvedTheme) -> Palette {
     style.spacing.window_margin = Margin::same(Spacing::LG as i8);
     style.spacing.interact_size = egui::vec2(40.0, Spacing::INTERACTIVE_MIN_HEIGHT);
 
-    style
-        .text_styles
-        .insert(TextStyle::Heading, FontId::proportional(21.0));
+    style.text_styles.insert(
+        TextStyle::Heading,
+        if ctx.data(|data| {
+            data.get_temp::<bool>(egui::Id::unique("heading_font"))
+                .unwrap_or(false)
+        }) {
+            FontId::new(21., egui::FontFamily::Name("heading".into()))
+        } else {
+            FontId::proportional(21.)
+        },
+    );
     style
         .text_styles
         .insert(TextStyle::Body, FontId::proportional(15.0));

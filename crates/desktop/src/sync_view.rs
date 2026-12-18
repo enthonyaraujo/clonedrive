@@ -1,5 +1,6 @@
 use crate::components::{status_badge, surface_card};
 use crate::dbus_bridge::{DaemonCommand, DaemonSnapshot, DbusBridge};
+use crate::icons::{IconKind, action};
 use crate::theme::{Palette, Radius, Spacing};
 use clonedrive_core::{Language, TextKey, t};
 use clonedrive_ipc::{MassDeletionGateDto, SyncConflictDto, SyncRootDto};
@@ -24,6 +25,7 @@ pub(crate) struct SyncViewState {
     pub(crate) selected_mode: String,
     pub(crate) subtrees_input: String,
     pub(crate) excludes_input: String,
+    add_open: bool,
     edit_buffers: HashMap<String, RootEditBuffer>,
     /// Explicit per-gate confirmation checkboxes (`T-D01`): ALWAYS default to `false`
     /// so destructive confirmation is NEVER pre-selected.
@@ -40,6 +42,7 @@ impl SyncViewState {
             selected_mode: "mirror".to_owned(),
             subtrees_input: String::new(),
             excludes_input: String::new(),
+            add_open: false,
             edit_buffers: HashMap::new(),
             mass_delete_confirm_checked: HashMap::new(),
         }
@@ -121,85 +124,149 @@ pub(crate) fn render_sync_view(
     state.ensure_account_selected(snapshot);
     let sync = &snapshot.sync_status;
 
-    if sync.roots_total > 1 || matches!(snapshot.sync_feedback, Some(Err(_))) {
-        // Global controls make sense only when several folders are configured.
-        surface_card(ui, palette, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
-                if sync.roots_total <= 1 {
-                    return;
-                }
-                let overall_badge = if sync.pending_mass_deletions > 0 {
-                    (t(lang, TextKey::BadgeError), palette.error)
-                } else if sync.unresolved_conflicts > 0 {
-                    (t(lang, TextKey::BadgeConflict), palette.conflict)
-                } else if sync.roots_total > 0 && sync.roots_paused == sync.roots_total {
-                    (t(lang, TextKey::BadgePaused), palette.paused)
-                } else {
-                    (t(lang, TextKey::SyncAutomatic), palette.synced)
-                };
-                status_badge(ui, overall_badge.0, overall_badge.1);
-                ui.add_space(Spacing::SM);
-
-                if sync.roots_total.saturating_sub(sync.roots_paused) > 1
-                    && ui.button(t(lang, TextKey::SyncPauseAllButton)).clicked()
+    let attention = sync.pending_mass_deletions > 0 || sync.unresolved_conflicts > 0;
+    let active = sync.roots_total.saturating_sub(sync.roots_paused);
+    let title = if !snapshot.connected {
+        TextKey::DaemonDisconnected
+    } else if attention {
+        TextKey::SyncAttention
+    } else if sync.roots_total == 0 {
+        TextKey::SyncChooseFolders
+    } else if active == 0 {
+        TextKey::BadgePaused
+    } else {
+        TextKey::SyncAutomatic
+    };
+    crate::icons::banner(
+        ui,
+        palette.hero,
+        active == 0 || attention || !snapshot.connected,
+        |ui| {
+            let size = if ui.available_width() < 435. {
+                20.
+            } else {
+                23.
+            };
+            ui.label(
+                RichText::new(t(lang, title))
+                    .font(crate::components::heading(ui, size))
+                    .color(if attention {
+                        palette.conflict.fg
+                    } else {
+                        palette.text_primary
+                    }),
+            );
+            ui.label(
+                RichText::new(t(
+                    lang,
+                    if sync.roots_total == 0 {
+                        TextKey::SyncEmptyRoots
+                    } else {
+                        TextKey::SyncDescription
+                    },
+                ))
+                .size(14.)
+                .color(palette.text_secondary),
+            );
+            if sync.roots_total > 0 {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(format!("{}: {}", t(lang, TextKey::ActiveFolders), active))
+                            .font(crate::components::heading(ui, 14.))
+                            .color(palette.accent),
+                    );
+                    ui.label(
+                        RichText::new(format!(
+                            "  ·   {}: {}",
+                            t(lang, TextKey::PausedFolders),
+                            sync.roots_paused
+                        ))
+                        .size(14.)
+                        .color(palette.text_secondary),
+                    );
+                });
+            }
+        },
+    );
+    if let Some(Err(err)) = &snapshot.sync_feedback {
+        ui.colored_label(palette.error.fg, err);
+    }
+    ui.add_space(Spacing::LG);
+    if !sync.roots.is_empty() {
+        ui.horizontal(|ui| {
+            let compact = ui.available_width() < 608.;
+            ui.label(
+                RichText::new(t(
+                    lang,
+                    if compact {
+                        TextKey::FoldersShort
+                    } else {
+                        TextKey::LinkedFolders
+                    },
+                ))
+                .font(crate::components::heading(ui, 18.)),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if state.add_open {
+                    if crate::icons::action(
+                        ui,
+                        crate::icons::IconKind::Close,
+                        t(lang, TextKey::TransfersCancel),
+                        false,
+                    )
+                    .clicked()
+                    {
+                        state.add_open = false;
+                    }
+                } else if crate::components::primary(
+                    ui,
+                    palette,
+                    &format!("+   {}", t(lang, TextKey::AddFolder)),
+                )
+                .clicked()
                 {
-                    bridge.send(DaemonCommand::SetSyncPaused {
-                        account_id: String::new(),
-                        root_id: String::new(),
-                        paused: true,
-                    });
+                    state.add_open = true;
                 }
-                if sync.roots_paused > 1
-                    && ui.button(t(lang, TextKey::SyncResumeAllButton)).clicked()
-                {
-                    bridge.send(DaemonCommand::SetSyncPaused {
-                        account_id: String::new(),
-                        root_id: String::new(),
-                        paused: false,
-                    });
+                for (count, paused, kind, key) in [
+                    (active, true, IconKind::Pause, TextKey::SyncPauseAllButton),
+                    (
+                        sync.roots_paused,
+                        false,
+                        IconKind::Play,
+                        TextKey::SyncResumeAllButton,
+                    ),
+                ] {
+                    if count <= 1 {
+                        continue;
+                    }
+                    let response = if compact {
+                        action(ui, kind, t(lang, key), false)
+                    } else {
+                        ui.button(t(lang, key))
+                    };
+                    if response.clicked() {
+                        bridge.send(DaemonCommand::SetSyncPaused {
+                            account_id: String::new(),
+                            root_id: String::new(),
+                            paused,
+                        });
+                    }
                 }
             });
-            if let Some(Err(err)) = &snapshot.sync_feedback {
-                ui.colored_label(palette.error.fg, err);
-            }
         });
-        ui.add_space(Spacing::LG);
+        ui.separator();
     }
-    // 3. Configured Sync Roots list
-    surface_card(ui, palette, |ui| {
-        ui.set_width(ui.available_width());
-        ui.label(
-            RichText::new(t(lang, TextKey::SyncRootsTitle))
-                .size(18.0)
-                .strong()
-                .color(palette.text_primary),
-        );
-        ui.add_space(Spacing::SM);
-
-        if sync.roots.is_empty() {
-            ui.label(
-                RichText::new(t(lang, TextKey::SyncEmptyRoots))
-                    .size(13.0)
-                    .color(palette.text_secondary),
-            );
-        } else {
-            for root in &sync.roots {
-                ui.push_id((&root.account_id, &root.root_id), |ui| {
-                    render_sync_root_row(ui, palette, lang, root, sync, bridge, state);
-                });
-                ui.add_space(Spacing::SM);
-            }
-        }
-    });
-
+    if sync.roots.is_empty() || state.add_open {
+        render_add_sync_root_card(ui, palette, lang, snapshot, bridge, state);
+        ui.separator();
+    }
+    for root in &sync.roots {
+        ui.push_id((&root.account_id, &root.root_id), |ui| {
+            render_sync_root_row(ui, palette, lang, root, sync, bridge, state);
+        });
+        ui.separator();
+    }
     ui.add_space(Spacing::LG);
-
-    // 2. Add Sync Folder card (Mirror or Selective + .clonedriveignore rules)
-    render_add_sync_root_card(ui, palette, lang, snapshot, bridge, state);
-
-    ui.add_space(Spacing::LG);
-
     if !sync.conflicts.is_empty() || sync.unresolved_conflicts > 0 {
         // 4. Guided Conflict Resolution panel (`SYNC-08`, `T-T03`)
         surface_card(ui, palette, |ui| {
@@ -398,13 +465,7 @@ fn render_add_sync_root_card(
 ) {
     surface_card(ui, palette, |ui| {
         ui.set_width(ui.available_width());
-        egui::CollapsingHeader::new(
-            RichText::new(t(lang, TextKey::SyncAddRootTitle))
-                .size(16.0)
-                .strong(),
-        )
-        .default_open(snapshot.sync_status.roots.is_empty())
-        .show(ui, |ui| {
+        ui.vertical(|ui| {
             if snapshot.accounts.is_empty() {
                 ui.label(
                     RichText::new(t(lang, TextKey::FilesNoAccountHint))
@@ -576,6 +637,7 @@ fn render_add_sync_root_card(
                         Vec::new()
                     },
                 });
+                state.add_open = false;
                 state.local_path_input.clear();
             }
         });
@@ -598,131 +660,178 @@ fn render_sync_root_row(
         .any(|g| g.root_id == root.root_id);
     let has_conflict = sync.conflicts.iter().any(|c| c.root_id == root.root_id);
 
-    Frame::new()
-        .fill(palette.bg_surface_elevated)
-        .corner_radius(16)
-        .inner_margin(16)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                crate::icons::paint_icon(ui, crate::icons::IconKind::MyFiles, 30.0, palette.accent);
-                ui.vertical(|ui| {
-                    let folder = std::path::Path::new(&root.local_path)
-                        .file_name()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or(&root.local_path);
-                    crate::components::single_line(ui, folder, 17.0, palette.text_primary);
-                    crate::components::single_line(
-                        ui,
-                        &root.local_path,
-                        13.0,
-                        palette.text_secondary,
-                    );
-                });
-            });
-            ui.horizontal_wrapped(|ui| {
-                let badge = if has_gate {
-                    (t(lang, TextKey::BadgeError), palette.error)
-                } else if has_conflict {
-                    (t(lang, TextKey::BadgeConflict), palette.conflict)
-                } else if root.paused {
-                    (t(lang, TextKey::BadgePaused), palette.paused)
-                } else {
-                    (t(lang, TextKey::SyncAutomatic), palette.synced)
-                };
-                status_badge(ui, badge.0, badge.1);
-                ui.add_space(Spacing::XS);
-                ui.label(
-                    RichText::new(format!(
-                        "{} · {}: {}",
-                        t(
-                            lang,
-                            if root.mode == "mirror" {
-                                TextKey::SyncModeMirror
-                            } else {
-                                TextKey::SyncModeSelective
-                            }
-                        ),
-                        t(lang, TextKey::SyncTracked),
-                        root.tracked_count
-                    ))
-                    .size(13.0)
-                    .color(palette.text_muted),
-                );
-            });
+    let width = ui.available_width();
+    let compact = width < 710.;
+    let name = std::path::Path::new(&root.local_path)
+        .file_name()
+        .and_then(|v| v.to_str())
+        .unwrap_or(&root.local_path);
+    let badge = if has_gate {
+        (t(lang, TextKey::BadgeError), palette.error)
+    } else if has_conflict {
+        (t(lang, TextKey::BadgeConflict), palette.conflict)
+    } else if root.paused {
+        (t(lang, TextKey::TransferPaused), palette.paused)
+    } else {
+        (t(lang, TextKey::FolderActive), palette.synced)
+    };
 
-            ui.add_space(Spacing::XS);
-            ui.horizontal_wrapped(|ui| {
-                let pause_label = if root.paused {
-                    t(lang, TextKey::TransfersResume)
-                } else {
-                    t(lang, TextKey::TransfersPause)
-                };
-                if ui.button(pause_label).clicked() {
-                    bridge.send(DaemonCommand::SetSyncPaused {
-                        account_id: root.account_id.clone(),
-                        root_id: root.root_id.clone(),
-                        paused: !root.paused,
-                    });
+    let mode = t(
+        lang,
+        if root.mode == "mirror" {
+            TextKey::SyncModeMirror
+        } else {
+            TextKey::SyncModeSelective
+        },
+    );
+    let details = |ui: &mut Ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.;
+            ui.label(RichText::new(mode).size(13.5));
+            ui.label(
+                RichText::new(format!(
+                    "{}: {}",
+                    t(lang, TextKey::SyncTracked),
+                    root.tracked_count
+                ))
+                .size(12.5)
+                .color(palette.text_secondary),
+            );
+        });
+    };
+    let rules_id = ui.make_persistent_id("show_folder_rules");
+    let mut show_rules = ui.data(|d| d.get_temp::<bool>(rules_id).unwrap_or(false));
+    ui.add_space(Spacing::SM);
+    ui.horizontal(|ui| {
+        let (icon, _) = ui.allocate_exact_size(egui::Vec2::splat(36.), egui::Sense::hover());
+        crate::icons::document(ui.painter(), icon, name, true);
+        ui.vertical(|ui| {
+            ui.set_width(if compact {
+                width - 150.
+            } else {
+                (width * 0.35).min(width - 491.)
+            });
+            ui.spacing_mut().item_spacing.y = 4.;
+            ui.add(
+                egui::Label::new(RichText::new(name).font(crate::components::heading(ui, 16.)))
+                    .truncate(),
+            )
+            .on_hover_text(name);
+            crate::components::single_line(ui, &root.local_path, 13., palette.text_secondary);
+        });
+        if !compact {
+            details(ui);
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let options = action(
+                ui,
+                IconKind::More,
+                t(lang, TextKey::MoreOptions),
+                show_rules,
+            );
+            egui::Popup::menu(&options).show(|ui| {
+                if ui
+                    .selectable_label(show_rules, t(lang, TextKey::FolderRules))
+                    .clicked()
+                {
+                    show_rules = !show_rules;
+                    ui.data_mut(|d| d.insert_temp(rules_id, show_rules));
+                    ui.close();
                 }
-                if ui.button(t(lang, TextKey::SyncRemoveRootButton)).clicked() {
+                if ui
+                    .button(
+                        RichText::new(t(lang, TextKey::SyncRemoveRootButton))
+                            .color(palette.error.fg),
+                    )
+                    .clicked()
+                {
                     bridge.send(DaemonCommand::RemoveSyncRoot {
                         account_id: root.account_id.clone(),
                         root_id: root.root_id.clone(),
                     });
+                    ui.close();
                 }
             });
-
-            ui.add_space(Spacing::XS);
-            let buf = state.edit_buffer_for(root);
-            egui::CollapsingHeader::new(t(lang, TextKey::FolderRules))
-                .id_salt(("root_cfg_editor", &root.root_id))
-                .show(ui, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.radio_value(
-                            &mut buf.mode,
-                            "mirror".to_owned(),
-                            t(lang, TextKey::SyncModeMirror),
-                        );
-                        ui.radio_value(
-                            &mut buf.mode,
-                            "selective".to_owned(),
-                            t(lang, TextKey::SyncModeSelective),
-                        );
-                    });
-                    if buf.mode == "selective" {
-                        ui.label(
-                            RichText::new(t(lang, TextKey::SyncSelectiveSubtreesLabel))
-                                .size(13.0)
-                                .color(palette.text_secondary),
-                        );
-                        ui.add(
-                            egui::TextEdit::multiline(&mut buf.subtrees_text)
-                                .desired_rows(2)
-                                .desired_width(ui.available_width().min(580.0)),
-                        );
-                    }
+            let (kind, key) = if root.paused {
+                (IconKind::Play, TextKey::TransfersResume)
+            } else {
+                (IconKind::Pause, TextKey::TransfersPause)
+            };
+            if action(ui, kind, t(lang, key), false).clicked() {
+                bridge.send(DaemonCommand::SetSyncPaused {
+                    account_id: root.account_id.clone(),
+                    root_id: root.root_id.clone(),
+                    paused: !root.paused,
+                });
+            }
+            if !compact {
+                ui.add_space(16.);
+                status_badge(ui, badge.0, badge.1);
+            }
+        });
+    });
+    if compact {
+        ui.horizontal_wrapped(|ui| {
+            ui.add_space(38.);
+            details(ui);
+            status_badge(ui, badge.0, badge.1);
+        });
+    }
+    ui.add_space(Spacing::SM);
+    if show_rules {
+        let buf = state.edit_buffer_for(root);
+        Frame::new()
+            .fill(palette.bg_surface_elevated)
+            .corner_radius(12)
+            .inner_margin(14)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(t(lang, TextKey::FolderRules)).strong());
+                ui.horizontal_wrapped(|ui| {
+                    ui.radio_value(
+                        &mut buf.mode,
+                        "mirror".to_owned(),
+                        t(lang, TextKey::SyncModeMirror),
+                    );
+                    ui.radio_value(
+                        &mut buf.mode,
+                        "selective".to_owned(),
+                        t(lang, TextKey::SyncModeSelective),
+                    );
+                });
+                if buf.mode == "selective" {
                     ui.label(
-                        RichText::new(t(lang, TextKey::SyncExcludeRulesLabel))
+                        RichText::new(t(lang, TextKey::SyncSelectiveSubtreesLabel))
                             .size(13.0)
                             .color(palette.text_secondary),
                     );
                     ui.add(
-                        egui::TextEdit::multiline(&mut buf.excludes_text)
+                        egui::TextEdit::multiline(&mut buf.subtrees_text)
                             .desired_rows(2)
                             .desired_width(ui.available_width().min(580.0)),
                     );
-                    if ui.button(t(lang, TextKey::SyncSaveConfigButton)).clicked() {
-                        bridge.send(DaemonCommand::UpdateSyncRootConfig {
-                            account_id: root.account_id.clone(),
-                            root_id: root.root_id.clone(),
-                            mode: buf.mode.clone(),
-                            exclude_rules: parse_lines(&buf.excludes_text),
-                            selected_subtrees: parse_lines(&buf.subtrees_text),
-                        });
-                    }
-                });
-        });
+                }
+                ui.label(
+                    RichText::new(t(lang, TextKey::SyncExcludeRulesLabel))
+                        .size(13.0)
+                        .color(palette.text_secondary),
+                );
+                ui.add(
+                    egui::TextEdit::multiline(&mut buf.excludes_text)
+                        .desired_rows(2)
+                        .desired_width(ui.available_width().min(580.0)),
+                );
+                if ui.button(t(lang, TextKey::SyncSaveConfigButton)).clicked() {
+                    bridge.send(DaemonCommand::UpdateSyncRootConfig {
+                        account_id: root.account_id.clone(),
+                        root_id: root.root_id.clone(),
+                        mode: buf.mode.clone(),
+                        exclude_rules: parse_lines(&buf.excludes_text),
+                        selected_subtrees: parse_lines(&buf.subtrees_text),
+                    });
+                }
+            });
+    }
 }
 
 fn render_conflict_card(
@@ -860,7 +969,7 @@ mod tests {
     fn sync_view_with_conflicts_and_mass_delete_modal_requests_zero_idle_repaints() {
         let ctx = egui::Context::default();
         let palette = apply_theme(&ctx, ResolvedTheme::Dark);
-        let bridge = DbusBridge::spawn(ctx.clone(), "org.clonedrive.TestSyncNoop".to_owned());
+        let (bridge, _commands) = DbusBridge::test_channel();
 
         let snapshot = DaemonSnapshot {
             sync_status: SyncStatusDto {

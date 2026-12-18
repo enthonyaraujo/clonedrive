@@ -71,8 +71,7 @@ fn render_linked_accounts_card(
             paint_icon(ui, IconKind::Accounts, 18.0, palette.accent);
             ui.label(
                 RichText::new(t(lang, TextKey::AccountsLinkedTitle))
-                    .size(18.0)
-                    .strong()
+                    .font(crate::components::heading(ui, 18.))
                     .color(palette.text_primary),
             );
         });
@@ -106,11 +105,12 @@ fn render_account_row(
     state: &mut AccountsViewState,
 ) {
     egui::Frame::new()
-        .fill(palette.bg_surface_elevated)
+        .fill(palette.hero)
         .corner_radius(16)
         .inner_margin(16)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            let wide = ui.available_width() > 605.;
             ui.horizontal(|ui| {
                 let (rect, _) =
                     ui.allocate_exact_size(egui::Vec2::splat(44.0), egui::Sense::hover());
@@ -132,6 +132,9 @@ fn render_account_row(
                     palette.accent,
                 );
                 ui.vertical(|ui| {
+                    if wide {
+                        ui.set_width(ui.available_width() - 225.);
+                    }
                     if !acct.display_name.is_empty() {
                         crate::components::single_line(
                             ui,
@@ -142,6 +145,11 @@ fn render_account_row(
                     }
                     crate::components::single_line(ui, &acct.email, 14.0, palette.text_secondary);
                 });
+                if wide {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        render_account_row_actions(ui, palette, lang, acct, state);
+                    });
+                }
             });
             ui.horizontal_wrapped(|ui| {
                 let (badge_label, badge_colors) = match acct.auth_state.as_str() {
@@ -181,8 +189,9 @@ fn render_account_row(
                 );
             }
 
-            ui.add_space(Spacing::SM);
-            render_account_row_actions(ui, palette, lang, acct, state);
+            if !wide {
+                render_account_row_actions(ui, palette, lang, acct, state);
+            }
         });
 }
 

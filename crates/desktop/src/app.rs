@@ -117,6 +117,20 @@ impl DesktopApp {
                 .entry(egui::FontFamily::Proportional)
                 .or_default()
                 .insert(0, "Noto Sans".into());
+            if let Ok(bytes) = std::fs::read("/usr/share/fonts/rsms-inter-fonts/Inter-SemiBold.ttf")
+            {
+                fonts.font_data.insert(
+                    "Inter SemiBold".into(),
+                    egui::FontData::from_owned(bytes).into(),
+                );
+                let mut fallback = fonts.families[&egui::FontFamily::Proportional].clone();
+                fallback.insert(0, "Inter SemiBold".into());
+                fonts
+                    .families
+                    .insert(egui::FontFamily::Name("heading".into()), fallback);
+                cc.egui_ctx
+                    .data_mut(|data| data.insert_temp(egui::Id::unique("heading_font"), true));
+            }
             cc.egui_ctx.set_fonts(fonts);
         }
         let paths = AppPaths::resolve().ok();
@@ -248,9 +262,7 @@ impl DesktopApp {
         ui.horizontal(|ui| {
             paint_icon(ui, IconKind::BrandMark, 32.0, palette.accent);
             ui.label(
-                RichText::new(t(lang, TextKey::AppTitle))
-                    .size(21.0)
-                    .strong(),
+                RichText::new(t(lang, TextKey::AppTitle)).font(crate::components::heading(ui, 21.)),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 egui::ComboBox::from_id_salt("welcome_language")
@@ -336,8 +348,7 @@ impl DesktopApp {
                                                     lang,
                                                     TextKey::AccountsWizardTitle,
                                                 ))
-                                                .size(25.0)
-                                                .strong(),
+                                                .font(crate::components::heading(ui, 25.)),
                                             );
                                             crate::accounts_view::render_login_form(
                                                 ui,
@@ -375,19 +386,21 @@ impl DesktopApp {
             }
             ui.label(
                 RichText::new(t(lang, TextKey::AppTitle))
-                    .size(20.0)
-                    .strong(),
+                    .font(crate::components::heading(ui, 20.0)),
             );
         });
-        ui.add_space(16.0);
+        let short = ui.ctx().content_rect().height() < 590.;
+        ui.add_space(if short { 6. } else { 16. });
         for view in NavView::ALL {
-            if matches!(view, NavView::Sync | NavView::MyFiles) {
+            if matches!(view, NavView::Sync) {
                 ui.separator();
             }
             let selected = self.active_view == view;
             let label = t(lang, view.label_key());
-            let (rect, response) = ui
-                .allocate_exact_size(egui::vec2(ui.available_width(), 44.0), egui::Sense::click());
+            let (rect, response) = ui.allocate_exact_size(
+                egui::vec2(ui.available_width(), if short { 36. } else { 44. }),
+                egui::Sense::click(),
+            );
             response.widget_info(|| {
                 egui::WidgetInfo::selected(egui::Role::Button, true, selected, label)
             });
@@ -399,7 +412,7 @@ impl DesktopApp {
             if selected || response.hovered() || response.has_focus() {
                 ui.painter().rect_filled(
                     rect,
-                    22,
+                    20,
                     if selected {
                         palette.accent_tint
                     } else {
@@ -424,7 +437,11 @@ impl DesktopApp {
                     rect.left_center() + egui::vec2(46.0, 0.0),
                     egui::Align2::LEFT_CENTER,
                     label,
-                    egui::FontId::proportional(14.5),
+                    if selected {
+                        crate::components::heading(ui, 14.5)
+                    } else {
+                        egui::FontId::proportional(14.5)
+                    },
                     color,
                 );
             }
@@ -434,56 +451,124 @@ impl DesktopApp {
         }
     }
 
+    fn overview_title(snapshot: &crate::dbus_bridge::DaemonSnapshot) -> TextKey {
+        let sync = &snapshot.sync_status;
+        let summary = &snapshot.transfer_summary;
+        let alert = sync.pending_mass_deletions > 0 || sync.unresolved_conflicts > 0;
+        if !snapshot.connected {
+            TextKey::DaemonDisconnected
+        } else if alert {
+            TextKey::SyncAttention
+        } else if !summary.network_online {
+            TextKey::BadgePaused
+        } else if summary.active_count == 1 {
+            TextKey::SyncOneFile
+        } else if summary.active_count > 1 {
+            TextKey::SyncManyFiles
+        } else if summary.failed_count > 0 {
+            TextKey::TransferReview
+        } else if summary.paused_count > 0
+            || (sync.roots_total > 0 && sync.roots_paused == sync.roots_total)
+        {
+            TextKey::BadgePaused
+        } else if summary.queued_count > 0 {
+            TextKey::TransfersTabQueued
+        } else if sync.roots_total == 0 {
+            TextKey::NavSync
+        } else {
+            TextKey::SyncAutomatic
+        }
+    }
+
     fn render_overview(&mut self, ui: &mut Ui, snapshot: &crate::dbus_bridge::DaemonSnapshot) {
         let lang = self.config.language;
         let palette = self.palette;
 
         if !matches!(self.audit_mode, AuditMode::Transfers4Bench { .. }) {
-            let mut render_quota = |ui: &mut Ui| {
-                render_quota_card(
-                    ui,
-                    palette,
-                    lang,
-                    snapshot,
-                    &self.bridge,
-                    &mut self.files_view,
-                );
-            };
-            let roomy = ui.available_width() >= 760.0;
-            Frame::new()
-                .fill(palette.bg_surface_elevated)
-                .corner_radius(20)
-                .inner_margin(if roomy { 22 } else { 16 })
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    if roomy {
-                        ui.spacing_mut().item_spacing.x = 24.0;
-                        ui.columns(2, |cols| {
-                            for col in cols.iter_mut() {
-                                col.spacing_mut().item_spacing.x = 8.0;
-                            }
-                            Self::render_folders_card(
-                                &mut self.active_view,
-                                &mut cols[0],
-                                snapshot,
-                                lang,
-                                palette,
-                            );
-                            render_quota(&mut cols[1]);
-                        });
+            let sync = &snapshot.sync_status;
+            let summary = &snapshot.transfer_summary;
+            let alert = sync.pending_mass_deletions > 0 || sync.unresolved_conflicts > 0;
+            let title = Self::overview_title(snapshot);
+            crate::icons::banner(ui, palette.hero, true, |ui| {
+                let size = if ui.available_width() < 440. {
+                    20.
+                } else {
+                    23.
+                };
+                ui.label(
+                    RichText::new(
+                        t(lang, title).replace("{count}", &summary.active_count.to_string()),
+                    )
+                    .font(crate::components::heading(ui, size))
+                    .color(if alert {
+                        palette.conflict.fg
                     } else {
-                        Self::render_folders_card(
-                            &mut self.active_view,
-                            ui,
-                            snapshot,
-                            lang,
-                            palette,
+                        palette.text_primary
+                    }),
+                );
+                if summary.active_count > 0 && summary.total_bytes_active > 0 && snapshot.connected
+                {
+                    let fraction = (summary.transferred_bytes_active as f32
+                        / summary.total_bytes_active as f32)
+                        .clamp(0., 1.);
+                    let bytes = |value| crate::components::format_bytes(lang, value);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "{} / {}    ·    {}/s",
+                                bytes(summary.transferred_bytes_active),
+                                bytes(summary.total_bytes_active),
+                                bytes(summary.aggregate_speed_bytes_per_sec)
+                            ))
+                            .size(13.)
+                            .color(palette.text_secondary),
                         );
-                        ui.separator();
-                        render_quota(ui);
-                    }
-                });
-            ui.add_space(Spacing::XL);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(
+                                RichText::new(format!("{:.0}%", fraction * 100.))
+                                    .strong()
+                                    .color(palette.accent),
+                            );
+                        });
+                    });
+                    ui.add(
+                        egui::ProgressBar::new(fraction)
+                            .fill(palette.accent)
+                            .desired_height(7.),
+                    );
+                } else if sync.roots_total == 0 {
+                    ui.label(t(lang, TextKey::SyncEmptyRoots));
+                } else {
+                    ui.label(format!(
+                        "{}: {}    ·    {}: {}",
+                        t(lang, TextKey::ActiveFolders),
+                        sync.roots_total.saturating_sub(sync.roots_paused),
+                        t(lang, TextKey::PausedFolders),
+                        sync.roots_paused
+                    ));
+                }
+                let key = if sync.roots_total == 0 {
+                    TextKey::SyncChooseFolders
+                } else {
+                    TextKey::SyncManageFolders
+                };
+                ui.add_space(3.);
+                if ui
+                    .link(
+                        RichText::new(format!("{}   ›", t(lang, key)))
+                            .font(crate::components::heading(ui, 14.))
+                            .color(palette.accent),
+                    )
+                    .clicked()
+                {
+                    self.active_view = NavView::Sync;
+                }
+            });
+            ui.add_space(if ui.available_width() < 550. {
+                Spacing::SM
+            } else {
+                Spacing::XL
+            });
         }
         render_transfers_view(
             ui,
@@ -493,67 +578,6 @@ impl DesktopApp {
             &self.bridge,
             &mut self.transfers_view,
         );
-    }
-
-    fn render_folders_card(
-        active_view: &mut NavView,
-        ui: &mut Ui,
-        snapshot: &crate::dbus_bridge::DaemonSnapshot,
-        lang: Language,
-        palette: Palette,
-    ) {
-        let sync = &snapshot.sync_status;
-        let needs_review = sync.pending_mass_deletions > 0 || sync.unresolved_conflicts > 0;
-        let title = if needs_review {
-            TextKey::SyncAttention
-        } else if sync.roots.is_empty() {
-            TextKey::NavSync
-        } else if sync.roots_paused == sync.roots_total {
-            TextKey::BadgePaused
-        } else {
-            TextKey::SyncAutomatic
-        };
-        ui.horizontal(|ui| {
-            if ui.available_width() >= 336.0 {
-                crate::welcome::folder_art(
-                    ui,
-                    palette,
-                    (ui.available_width() * 0.27).min(158.0),
-                    false,
-                );
-            }
-            ui.vertical(|ui| {
-                ui.label(RichText::new(t(lang, title)).size(18.0).strong().color(
-                    if needs_review {
-                        palette.conflict.fg
-                    } else {
-                        palette.text_primary
-                    },
-                ));
-                let info = if sync.roots.is_empty() {
-                    t(lang, TextKey::SyncEmptyRoots).to_owned()
-                } else {
-                    format!(
-                        "{}: {}  ·  {}: {}",
-                        t(lang, TextKey::SyncFoldersCount),
-                        sync.roots.len(),
-                        t(lang, TextKey::SyncConflictsTitle),
-                        sync.unresolved_conflicts
-                    )
-                };
-                ui.label(RichText::new(info).size(13.0).color(palette.text_secondary));
-                let key = if sync.roots.is_empty() {
-                    TextKey::SyncChooseFolders
-                } else {
-                    TextKey::SyncManageFolders
-                };
-                ui.horizontal(|ui| {
-                    if crate::components::primary(ui, palette, t(lang, key)).clicked() {
-                        *active_view = NavView::Sync;
-                    }
-                });
-            });
-        });
     }
 
     #[allow(clippy::too_many_lines)]
@@ -568,6 +592,10 @@ impl DesktopApp {
 
         if !matches!(self.audit_mode, AuditMode::ScrollStress { .. }) {
             ui.horizontal_wrapped(|ui| {
+                if ui.available_width() < 505. {
+                    ui.spacing_mut().button_padding.x = 5.;
+                    ui.spacing_mut().item_spacing.x = 3.;
+                }
                 for (index, key) in [
                     TextKey::NavAccounts,
                     TextKey::SettingsAppearance,
@@ -608,8 +636,7 @@ impl DesktopApp {
                 ui.set_width(ui.available_width());
                 ui.label(
                     RichText::new(t(lang, TextKey::ThemeTitle))
-                        .size(18.0)
-                        .strong()
+                        .font(crate::components::heading(ui, 18.))
                         .color(palette.text_primary),
                 );
                 ui.add_space(Spacing::SM);
@@ -645,8 +672,7 @@ impl DesktopApp {
 
                 ui.label(
                     RichText::new(t(lang, TextKey::SettingsLanguage))
-                        .size(18.0)
-                        .strong()
+                        .font(crate::components::heading(ui, 18.))
                         .color(palette.text_primary),
                 );
                 ui.add_space(Spacing::SM);
@@ -687,8 +713,7 @@ impl DesktopApp {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
                         RichText::new(t(lang, TextKey::CacheUsageTitle))
-                            .size(18.0)
-                            .strong()
+                            .font(crate::components::heading(ui, 18.))
                             .color(palette.text_primary),
                     );
                     if usage.pinned_count > 0 {
@@ -705,22 +730,43 @@ impl DesktopApp {
                 });
                 ui.add_space(Spacing::SM);
 
-                ui.label(
-                    RichText::new(format!(
-                        "{}: {} MiB / {} MiB  |  {}: {} MiB  |  {}: {} MiB",
-                        t(lang, TextKey::CacheMaxCapLabel),
-                        usage.unpinned_bytes / (1024 * 1024),
-                        usage.max_cache_bytes / (1024 * 1024),
-                        t(lang, TextKey::CachePinnedUsageLabel),
-                        usage.pinned_bytes / (1024 * 1024),
-                        t(lang, TextKey::CacheFreeDiskLabel),
-                        usage.available_disk_bytes / (1024 * 1024),
-                    ))
-                    .size(12.5)
-                    .color(palette.text_secondary),
-                );
+                let bytes = |value| crate::components::format_bytes(lang, value);
+                Frame::new()
+                    .fill(palette.hero)
+                    .corner_radius(14)
+                    .inner_margin(16)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(format!(
+                            "{}    {} / {}",
+                            t(lang, TextKey::CacheMaxCapLabel),
+                            bytes(usage.unpinned_bytes),
+                            bytes(usage.max_cache_bytes)
+                        ));
+                        if usage.max_cache_bytes > 0 {
+                            let fraction = (usage.unpinned_bytes as f32
+                                / usage.max_cache_bytes as f32)
+                                .clamp(0., 1.);
+                            ui.add(
+                                egui::ProgressBar::new(fraction)
+                                    .desired_height(7.)
+                                    .fill(palette.accent),
+                            );
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            for (key, value) in [
+                                (TextKey::CachePinnedUsageLabel, usage.pinned_bytes),
+                                (TextKey::CacheFreeDiskLabel, usage.available_disk_bytes),
+                            ] {
+                                ui.label(
+                                    RichText::new(format!("{}: {}   ", t(lang, key), bytes(value)))
+                                        .size(13.5)
+                                        .color(palette.text_secondary),
+                                );
+                            }
+                        });
+                    });
                 ui.add_space(Spacing::SM);
-
                 ui.horizontal_wrapped(|ui| {
                     if ui
                         .button(t(lang, TextKey::OfflineRefreshPinnedButton))
@@ -808,8 +854,7 @@ impl DesktopApp {
                 ui.set_width(ui.available_width());
                 ui.label(
                     RichText::new(t(lang, TextKey::FuseSectionTitle))
-                        .size(18.0)
-                        .strong()
+                        .font(crate::components::heading(ui, 18.))
                         .color(palette.text_primary),
                 );
                 ui.add_space(Spacing::SM);
@@ -873,13 +918,13 @@ impl DesktopApp {
                 ui.set_width(ui.available_width());
                 ui.label(
                     RichText::new(t(lang, TextKey::DesktopSectionTitle))
-                        .size(18.0)
-                        .strong()
+                        .font(crate::components::heading(ui, 18.))
                         .color(palette.text_primary),
                 );
                 ui.add_space(Spacing::SM);
 
                 let mut desktop_changed = false;
+                ui.separator();
                 let autostart_resp = ui.checkbox(
                     &mut self.config.desktop.autostart_enabled,
                     t(lang, TextKey::DesktopAutostartToggle),
@@ -891,12 +936,14 @@ impl DesktopApp {
                         self.config_save_error = Some(format!("Autostart error: {err}"));
                     }
                 }
+                ui.separator();
                 desktop_changed |= ui
                     .checkbox(
                         &mut self.config.desktop.notifications_enabled,
                         t(lang, TextKey::DesktopNotificationsToggle),
                     )
                     .changed();
+                ui.separator();
                 desktop_changed |= ui
                     .checkbox(
                         &mut self.config.desktop.tray_enabled,
@@ -979,6 +1026,92 @@ impl DesktopApp {
         (!is_transfers).then_some((self.scroll_stress_frame as f32) * 18.0)
     }
 
+    fn render_header(
+        &self,
+        ui: &mut Ui,
+        narrow: bool,
+        account: Option<&clonedrive_ipc::AccountSummary>,
+        connected: bool,
+    ) {
+        let palette = self.palette;
+        let lang = self.config.language;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(t(lang, self.active_view.label_key()))
+                    .font(crate::components::heading(
+                        ui,
+                        if narrow { 22. } else { 26. },
+                    ))
+                    .color(palette.text_primary),
+            );
+            let (key, tone) = if connected {
+                (TextKey::DaemonConnected, palette.synced)
+            } else {
+                (TextKey::DaemonDisconnected, palette.error)
+            };
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if let Some(account) = account {
+                    let name = if account.display_name.trim().is_empty() {
+                        &account.email
+                    } else {
+                        &account.display_name
+                    };
+                    let initials = name
+                        .split_whitespace()
+                        .filter_map(|word| word.chars().next())
+                        .take(2)
+                        .collect::<String>()
+                        .to_uppercase();
+                    let (rect, response) =
+                        ui.allocate_exact_size(egui::Vec2::splat(38.), egui::Sense::hover());
+                    let (bg, ink) = if ui.visuals().dark_mode {
+                        (
+                            egui::Color32::from_rgb(75, 58, 97),
+                            egui::Color32::from_rgb(237, 218, 255),
+                        )
+                    } else {
+                        (
+                            egui::Color32::from_rgb(237, 228, 255),
+                            egui::Color32::from_rgb(89, 54, 143),
+                        )
+                    };
+                    ui.painter().circle_filled(rect.center(), 19., bg);
+                    ui.painter().text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        initials,
+                        crate::components::heading(ui, 14.),
+                        ink,
+                    );
+                    response.on_hover_text(format!("{}\n{}", account.email, t(lang, key)));
+                    if ui.available_width() > 315. {
+                        let mut job = egui::text::LayoutJob::simple_singleline(
+                            name.to_owned(),
+                            crate::components::heading(ui, 14.),
+                            palette.text_primary,
+                        );
+                        job.wrap = egui::text::TextWrapping::truncate_at_width(164.);
+                        let galley = ui.painter().layout_job(job);
+                        ui.label(galley).on_hover_text(&account.email);
+                        ui.add_space(8.);
+                        ui.separator();
+                        ui.add_space(8.);
+                    }
+                }
+                if ui.available_width() > 124. || !connected {
+                    ui.label(
+                        RichText::new(t(lang, key))
+                            .size(13.)
+                            .color(palette.text_secondary),
+                    );
+                    let (dot, _) =
+                        ui.allocate_exact_size(egui::Vec2::splat(8.), egui::Sense::hover());
+                    ui.painter().circle_filled(dot.center(), 4., tone.fg);
+                }
+            });
+        });
+    }
+
     fn render_workspace(
         &mut self,
         ui: &mut Ui,
@@ -987,15 +1120,16 @@ impl DesktopApp {
     ) {
         let palette = self.palette;
         let lang = self.config.language;
-        let connected = snapshot.connected;
-        let paused = snapshot.sync_status.roots_total > 0
-            && snapshot.sync_status.roots_total == snapshot.sync_status.roots_paused;
-
+        let account_id = self.files_view.ensure_active_account(snapshot);
+        let account = snapshot
+            .accounts
+            .iter()
+            .find(|a| Some(&a.account_id) == account_id.as_ref());
         let compact = ui.available_width() < 930.0;
         let narrow = ui.available_width() < 680.0;
         let padding = if narrow {
             14
-        } else if ui.available_width() > 1350.0 {
+        } else if ui.available_width() > 1020.0 {
             32
         } else {
             22
@@ -1013,9 +1147,38 @@ impl DesktopApp {
                     .inner_margin(Margin::symmetric(if compact { 10 } else { 12 }, 14)),
             )
             .show(ui, |ui| {
+                let popup = compact || ui.available_height() < 615.;
+                let reserved = if popup { 48. } else { 116. };
                 egui::ScrollArea::vertical()
+                    .max_height((ui.available_height() - reserved).max(60.))
                     .id_salt("destinations")
                     .show(ui, |ui| self.render_sidebar(ui, compact));
+                ui.add_space((ui.available_height() - reserved).max(0.));
+                let mut quota = |ui: &mut Ui| {
+                    render_quota_card(
+                        ui,
+                        palette,
+                        lang,
+                        snapshot,
+                        &self.bridge,
+                        &mut self.files_view,
+                    );
+                };
+                if popup {
+                    let button = crate::icons::action(
+                        ui,
+                        IconKind::Disk,
+                        t(lang, TextKey::LocalStorage),
+                        false,
+                    );
+                    egui::Popup::menu(&button).show(|ui| {
+                        ui.set_width(222.);
+                        quota(ui);
+                    });
+                } else {
+                    ui.separator();
+                    quota(ui);
+                }
             });
         egui::CentralPanel::default()
             .frame(Frame::new().fill(palette.bg_canvas).inner_margin(Margin {
@@ -1031,28 +1194,7 @@ impl DesktopApp {
                     .inner_margin(padding)
                     .show(ui, |ui| {
                         ui.set_min_size(ui.available_size());
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(
-                                RichText::new(t(lang, self.active_view.label_key()))
-                                    .size(if narrow { 22.0 } else { 26.0 })
-                                    .color(palette.text_primary),
-                            );
-                            let (key, tone) = if !connected {
-                                (TextKey::DaemonDisconnected, palette.error)
-                            } else if paused {
-                                (TextKey::DaemonPaused, palette.paused)
-                            } else {
-                                (TextKey::DaemonConnected, palette.synced)
-                            };
-                            if ui.available_width() > 148.0 {
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| status_badge(ui, t(lang, key), tone),
-                                );
-                            } else {
-                                status_badge(ui, t(lang, key), tone);
-                            }
-                        });
+                        self.render_header(ui, narrow, account, snapshot.connected);
                         ui.add_space(if narrow { 8.0 } else { 14.0 });
                         egui::ScrollArea::vertical()
                             .id_salt((
@@ -1215,5 +1357,44 @@ impl eframe::App for DesktopApp {
                 &mut self.sync_view,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dbus_bridge::DaemonSnapshot;
+
+    #[test]
+    fn overview_prioritizes_disconnection_and_pending_safety_gates() {
+        let mut snapshot = DaemonSnapshot::default();
+        snapshot.transfer_summary.network_online = true;
+        snapshot.transfer_summary.active_count = 2;
+        assert_eq!(
+            DesktopApp::overview_title(&snapshot),
+            TextKey::DaemonDisconnected
+        );
+        snapshot.connected = true;
+        assert_eq!(
+            DesktopApp::overview_title(&snapshot),
+            TextKey::SyncManyFiles
+        );
+        snapshot.transfer_summary.active_count = 1;
+        assert_eq!(DesktopApp::overview_title(&snapshot), TextKey::SyncOneFile);
+        snapshot.sync_status.pending_mass_deletions = 1;
+        assert_eq!(
+            DesktopApp::overview_title(&snapshot),
+            TextKey::SyncAttention
+        );
+        snapshot.sync_status.pending_mass_deletions = 0;
+        snapshot.transfer_summary.active_count = 0;
+        snapshot.sync_status.roots_total = 1;
+        snapshot.sync_status.roots_paused = 1;
+        assert_eq!(DesktopApp::overview_title(&snapshot), TextKey::BadgePaused);
+        snapshot.sync_status.roots_paused = 0;
+        assert_eq!(
+            DesktopApp::overview_title(&snapshot),
+            TextKey::SyncAutomatic
+        );
     }
 }

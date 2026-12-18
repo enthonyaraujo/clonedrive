@@ -1,5 +1,6 @@
-use crate::components::{single_line, surface_card};
+use crate::components::surface_card;
 use crate::dbus_bridge::{DaemonCommand, DaemonSnapshot, DbusBridge};
+use crate::icons::{IconKind, action};
 
 use crate::theme::{Palette, Radius, Spacing};
 use clonedrive_core::{Language, TextKey, t};
@@ -199,98 +200,102 @@ pub(crate) fn render_transfers_view(
         .bench_snapshot
         .as_ref()
         .map_or(&snapshot.transfer_jobs, |(_, jobs)| jobs);
-    // Aggregate progress is useful only for multiple simultaneous transfers.
-    let agg_fraction = if summary.total_bytes_active > 0 {
-        (summary.transferred_bytes_active as f32 / summary.total_bytes_active as f32)
-            .clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-
     surface_card(ui, palette, |ui| {
         ui.set_width(ui.available_width());
-        ui.horizontal_wrapped(|ui| {
-            crate::icons::paint_icon(ui, crate::icons::IconKind::Transfers, 22.0, palette.accent);
+        ui.horizontal(|ui| {
+            let compact = ui.available_width() < 555.;
             ui.label(
                 RichText::new(t(lang, TextKey::NavTransfers))
-                    .size(20.0)
-                    .strong()
-                    .color(palette.text_primary),
+                    .font(crate::components::heading(ui, 20.)),
             );
-            ui.add_space(Spacing::MD);
-            if summary.active_count + summary.queued_count > 1
-                && ui.button(t(lang, TextKey::TransfersPauseAll)).clicked()
-            {
-                bridge.send(DaemonCommand::PauseTransfers {
-                    account_id: String::new(),
-                    job_id: String::new(),
-                });
-            }
-            if summary.paused_count > 1 && ui.button(t(lang, TextKey::TransfersResumeAll)).clicked()
-            {
-                bridge.send(DaemonCommand::ResumeTransfers {
-                    account_id: String::new(),
-                    job_id: String::new(),
-                });
-            }
-            ui.menu_button(t(lang, TextKey::TransfersBandwidthTitle), |ui| {
-                ui.set_width((ui.ctx().content_rect().width() - 64.0).clamp(235.0, 340.0));
-                ui.label(
-                    RichText::new(t(lang, TextKey::TransfersUnlimitedHint))
-                        .size(13.0)
-                        .color(palette.text_muted),
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let button = action(
+                    ui,
+                    IconKind::Filter,
+                    t(lang, TextKey::TransfersBandwidthTitle),
+                    false,
                 );
-                ui.add_space(Spacing::SM);
-                ui.vertical(|ui| {
-                    ui.label(t(lang, TextKey::TransfersUploadLimit));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut state.upload_limit_input)
-                            .desired_width(f32::INFINITY)
-                            .hint_text("0"),
-                    );
-                    ui.add_space(Spacing::MD);
-                    ui.label(t(lang, TextKey::TransfersDownloadLimit));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut state.download_limit_input)
-                            .desired_width(f32::INFINITY)
-                            .hint_text("0"),
-                    );
-                    ui.add_space(Spacing::MD);
-                    let Some((ul, dl)) =
-                        parse_limits(&state.upload_limit_input, &state.download_limit_input)
-                    else {
-                        ui.colored_label(palette.error.fg, t(lang, TextKey::LimitInvalid));
-                        return;
-                    };
-                    if ui.button(t(lang, TextKey::TransfersApplyLimits)).clicked() {
-                        state.upload_limit_input = ul.to_string();
-                        state.download_limit_input = dl.to_string();
-                        ui.close();
-                        bridge.send(DaemonCommand::SetBandwidthLimits {
-                            upload_kib_s: ul,
-                            download_kib_s: dl,
+                egui::Popup::menu(&button)
+                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                    .show(|ui| {
+                        ui.set_width((ui.ctx().content_rect().width() - 64.0).clamp(235.0, 340.0));
+                        ui.label(
+                            RichText::new(t(lang, TextKey::TransfersUnlimitedHint))
+                                .size(13.0)
+                                .color(palette.text_muted),
+                        );
+                        ui.add_space(Spacing::SM);
+                        ui.vertical(|ui| {
+                            ui.label(t(lang, TextKey::TransfersUploadLimit));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut state.upload_limit_input)
+                                    .desired_width(f32::INFINITY)
+                                    .hint_text("0"),
+                            );
+                            ui.add_space(Spacing::MD);
+                            ui.label(t(lang, TextKey::TransfersDownloadLimit));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut state.download_limit_input)
+                                    .desired_width(f32::INFINITY)
+                                    .hint_text("0"),
+                            );
+                            ui.add_space(Spacing::MD);
+                            let Some((ul, dl)) = parse_limits(
+                                &state.upload_limit_input,
+                                &state.download_limit_input,
+                            ) else {
+                                ui.colored_label(palette.error.fg, t(lang, TextKey::LimitInvalid));
+                                return;
+                            };
+                            if ui.button(t(lang, TextKey::TransfersApplyLimits)).clicked() {
+                                state.upload_limit_input = ul.to_string();
+                                state.download_limit_input = dl.to_string();
+                                ui.close();
+                                bridge.send(DaemonCommand::SetBandwidthLimits {
+                                    upload_kib_s: ul,
+                                    download_kib_s: dl,
+                                });
+                            }
                         });
+                    });
+                if summary.active_count + summary.queued_count > 1
+                    && if compact {
+                        action(
+                            ui,
+                            IconKind::Pause,
+                            t(lang, TextKey::TransfersPauseAll),
+                            false,
+                        )
+                    } else {
+                        ui.button(t(lang, TextKey::TransfersPauseAll))
                     }
-                });
+                    .clicked()
+                {
+                    bridge.send(DaemonCommand::PauseTransfers {
+                        account_id: String::new(),
+                        job_id: String::new(),
+                    });
+                }
+                if summary.paused_count > 1
+                    && if compact {
+                        action(
+                            ui,
+                            IconKind::Play,
+                            t(lang, TextKey::TransfersResumeAll),
+                            false,
+                        )
+                    } else {
+                        ui.button(t(lang, TextKey::TransfersResumeAll))
+                    }
+                    .clicked()
+                {
+                    bridge.send(DaemonCommand::ResumeTransfers {
+                        account_id: String::new(),
+                        job_id: String::new(),
+                    });
+                }
             });
         });
-        // Keep the IDs of the controls below stable when progress disappears.
-        ui.scope(|ui| {
-            if summary.total_bytes_active > 0 && summary.active_count > 1 {
-                ui.label(format!(
-                    "{} / {} ({})",
-                    format_bytes(summary.transferred_bytes_active),
-                    format_bytes(summary.total_bytes_active),
-                    format_speed(summary.aggregate_speed_bytes_per_sec)
-                ));
-                ui.add(
-                    ProgressBar::new(agg_fraction)
-                        .desired_height(8.0)
-                        .fill(palette.accent),
-                );
-            }
-        });
-        ui.add_space(Spacing::MD);
         if let Some(ref feedback) = snapshot.transfers_feedback {
             ui.add_space(Spacing::XS);
             match feedback {
@@ -309,6 +314,11 @@ pub(crate) fn render_transfers_view(
         let failed_tab_count = summary.failed_count + summary.cancelled_count;
 
         ui.horizontal_wrapped(|ui| {
+            let narrow = ui.available_width() < 520.;
+            if narrow {
+                ui.spacing_mut().button_padding.x = 5.;
+                ui.spacing_mut().item_spacing.x = 2.;
+            }
             for (tab, key, count) in [
                 (
                     TransfersTab::Active,
@@ -331,6 +341,11 @@ pub(crate) fn render_transfers_view(
                     failed_tab_count,
                 ),
             ] {
+                let key = if narrow && tab == TransfersTab::Failed {
+                    TextKey::TransferIssuesCompact
+                } else {
+                    key
+                };
                 let label = format!("{}  {count}", t(lang, key));
                 if crate::components::tab(ui, palette, state.active_tab == tab, &label).clicked() {
                     state.chosen_tab = true;
@@ -370,7 +385,13 @@ fn parse_limits(upload: &str, download: &str) -> Option<(u64, u64)> {
 
 fn transfer_actions(ui: &mut Ui, lang: Language, job: &TransferJobDto, bridge: &DbusBridge) {
     if matches!(job.state.as_str(), "active" | "queued" | "paused")
-        && ui.button(t(lang, TextKey::TransfersCancel)).clicked()
+        && action(
+            ui,
+            IconKind::Close,
+            t(lang, TextKey::TransfersCancel),
+            false,
+        )
+        .clicked()
     {
         bridge.send(DaemonCommand::CancelTransfer {
             account_id: job.account_id.clone(),
@@ -378,7 +399,7 @@ fn transfer_actions(ui: &mut Ui, lang: Language, job: &TransferJobDto, bridge: &
         });
     }
     if matches!(job.state.as_str(), "paused" | "failed")
-        && ui.button(t(lang, TextKey::TransfersResume)).clicked()
+        && action(ui, IconKind::Play, t(lang, TextKey::TransfersResume), false).clicked()
     {
         bridge.send(DaemonCommand::ResumeTransfers {
             account_id: job.account_id.clone(),
@@ -386,7 +407,7 @@ fn transfer_actions(ui: &mut Ui, lang: Language, job: &TransferJobDto, bridge: &
         });
     }
     if matches!(job.state.as_str(), "active" | "queued")
-        && ui.button(t(lang, TextKey::TransfersPause)).clicked()
+        && action(ui, IconKind::Pause, t(lang, TextKey::TransfersPause), false).clicked()
     {
         bridge.send(DaemonCommand::PauseTransfers {
             account_id: job.account_id.clone(),
@@ -395,21 +416,11 @@ fn transfer_actions(ui: &mut Ui, lang: Language, job: &TransferJobDto, bridge: &
     }
 }
 
-fn render_transfer_row(
-    ui: &mut Ui,
-    palette: Palette,
+fn transfer_caption(
     lang: Language,
+    palette: Palette,
     job: &TransferJobDto,
-    bridge: &DbusBridge,
-) {
-    let frac = if job.total_bytes > 0 {
-        (job.transferred_bytes as f32 / job.total_bytes as f32).clamp(0.0, 1.0)
-    } else if job.state == "completed" {
-        1.0
-    } else {
-        0.0
-    };
-
+) -> (&'static str, &'static str, egui::Color32) {
     let dir_label = match job.direction.as_str() {
         "upload" => t(lang, TextKey::TransfersDirectionUpload),
         "export" => t(lang, TextKey::TransfersDirectionExport),
@@ -417,10 +428,10 @@ fn render_transfer_row(
     };
 
     let state_tone = match job.state.as_str() {
-        "active" => palette.syncing,
-        "completed" => palette.synced,
-        "paused" | "queued" => palette.paused,
-        _ => palette.error,
+        "active" => palette.syncing.fg,
+        "completed" => palette.synced.fg,
+        "paused" | "queued" => palette.paused.fg,
+        _ => palette.error.fg,
     };
 
     let state_label = t(
@@ -434,69 +445,116 @@ fn render_transfer_row(
             _ => TextKey::TransferFailed,
         },
     );
-    let compact = ui.available_width() < 580.0;
-    let actions = |ui: &mut Ui| transfer_actions(ui, lang, job, bridge);
-    let running = matches!(job.state.as_str(), "active" | "queued" | "paused");
+
+    (dir_label, state_label, state_tone)
+}
+
+fn render_transfer_row(
+    ui: &mut Ui,
+    palette: Palette,
+    lang: Language,
+    job: &TransferJobDto,
+    bridge: &DbusBridge,
+) {
+    let frac = (job.transferred_bytes as f32 / job.total_bytes.max(1) as f32).clamp(0., 1.);
+    let (dir_label, state_label, state_tone) = transfer_caption(lang, palette, job);
     let width = ui.available_width();
-    let controls = if compact || !running && job.state != "failed" {
-        0.0
+    let compact = width < 625.;
+    let running = matches!(job.state.as_str(), "active" | "queued" | "paused");
+    let reserve = if running || job.state == "failed" {
+        94.
     } else {
-        208.0
+        0.
     };
-    ui.horizontal(|ui| {
-        let (icon, _) = ui.allocate_exact_size(egui::Vec2::splat(30.0), egui::Sense::hover());
-        crate::icons::document(ui.painter(), icon, &job.name);
-        ui.vertical(|ui| {
-            ui.set_width((width - 46.0 - controls).max(100.0));
-            ui.spacing_mut().item_spacing.y = 4.0;
-            single_line(ui, &job.name, 15.0, palette.text_primary);
-            single_line(ui, &job.local_path, 13.0, palette.text_secondary);
-            ui.horizontal_wrapped(|ui| {
-                ui.label(
-                    RichText::new(format!("{dir_label}  ·  {state_label}"))
-                        .size(13.0)
-                        .color(state_tone.fg),
-                );
-                let stats = if running && job.total_bytes > 0 {
-                    format!(
-                        "{} / {}  ·  {:.0}%",
-                        format_bytes(job.transferred_bytes),
-                        format_bytes(job.total_bytes),
-                        frac * 100.0
-                    )
-                } else {
-                    format_bytes(job.transferred_bytes)
-                };
-                ui.label(
-                    RichText::new(stats)
-                        .size(13.0)
-                        .color(palette.text_secondary),
-                );
-                if job.speed_bytes_per_sec > 0 {
-                    ui.label(
-                        RichText::new(format_speed(job.speed_bytes_per_sec))
-                            .size(13.0)
-                            .color(palette.text_secondary),
-                    );
-                }
-            });
+    let meter = if compact {
+        0.
+    } else {
+        (width * 0.31).clamp(222., 400.)
+    };
+    let bytes = if running && job.total_bytes > 0 {
+        format!(
+            "{} / {}",
+            crate::components::format_bytes(lang, job.transferred_bytes),
+            crate::components::format_bytes(lang, job.total_bytes)
+        )
+    } else {
+        crate::components::format_bytes(lang, job.transferred_bytes)
+    };
+    let progress = |ui: &mut Ui| {
+        ui.spacing_mut().item_spacing.y = 4.;
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(&bytes)
+                    .size(12.5)
+                    .color(palette.text_secondary),
+            );
             if running && job.total_bytes > 0 {
-                ui.add(
-                    ProgressBar::new(frac)
-                        .desired_height(5.0)
-                        .fill(palette.accent),
-                );
-            }
-            if !job.last_error.is_empty() {
-                ui.colored_label(palette.error.fg, &job.last_error);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(format!("{:.0}%", frac * 100.))
+                            .size(13.)
+                            .strong(),
+                    );
+                });
             }
         });
-        if controls > 0.0 {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), actions);
+        if running && job.total_bytes > 0 {
+            ui.add(
+                ProgressBar::new(frac)
+                    .desired_height(5.)
+                    .fill(palette.accent),
+            );
+        }
+    };
+    ui.horizontal(|ui| {
+        let (icon, _) = ui.allocate_exact_size(egui::Vec2::splat(30.), egui::Sense::hover());
+        crate::icons::document(ui.painter(), icon, &job.name, false);
+        ui.vertical(|ui| {
+            ui.set_width((width - 56. - meter - reserve).max(80.));
+            ui.spacing_mut().item_spacing.y = 3.;
+            ui.add(
+                egui::Label::new(
+                    RichText::new(&job.name).font(crate::components::heading(ui, 14.)),
+                )
+                .truncate(),
+            )
+            .on_hover_text(format!("{}\n{}", job.name, job.local_path));
+            let detail = if job.state == "active" && job.speed_bytes_per_sec > 0 {
+                format!(
+                    "{}/s",
+                    crate::components::format_bytes(lang, job.speed_bytes_per_sec)
+                )
+            } else {
+                state_label.into()
+            };
+            crate::components::single_line(
+                ui,
+                &format!("{dir_label}   ·   {detail}"),
+                13.,
+                if job.state == "active" {
+                    palette.text_secondary
+                } else {
+                    state_tone
+                },
+            );
+        });
+        if !compact {
+            ui.vertical(|ui| {
+                ui.set_width(meter);
+                progress(ui);
+            });
+        }
+        if reserve > 0. {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                transfer_actions(ui, lang, job, bridge);
+            });
         }
     });
-    if compact && (running || job.state == "failed") {
-        ui.horizontal_wrapped(actions);
+    if compact {
+        ui.indent("meter", progress);
+    }
+    if !job.last_error.is_empty() {
+        ui.colored_label(palette.error.fg, &job.last_error);
     }
 }
 
@@ -507,26 +565,6 @@ fn matches_tab(tab: TransfersTab, state: &str) -> bool {
         TransfersTab::Completed => state == "completed",
         TransfersTab::Failed => matches!(state, "failed" | "cancelled"),
     }
-}
-
-fn format_bytes(bytes: u64) -> String {
-    const KIB: f64 = 1024.0;
-    const MIB: f64 = KIB * 1024.0;
-    const GIB: f64 = MIB * 1024.0;
-    let b = bytes as f64;
-    if b >= GIB {
-        format!("{:.2} GiB", b / GIB)
-    } else if b >= MIB {
-        format!("{:.1} MiB", b / MIB)
-    } else if b >= KIB {
-        format!("{:.1} KiB", b / KIB)
-    } else {
-        format!("{bytes} B")
-    }
-}
-
-fn format_speed(bytes_per_sec: u64) -> String {
-    format!("{}/s", format_bytes(bytes_per_sec))
 }
 
 #[cfg(test)]
@@ -569,7 +607,7 @@ mod tests {
     fn perf08_four_concurrent_transfers_renders_above_60fps_with_zero_spurious_repaints() {
         let ctx = egui::Context::default();
         let palette = apply_theme(&ctx, ResolvedTheme::Dark);
-        let bridge = DbusBridge::spawn(ctx.clone(), "org.clonedrive.TestBenchNoop".to_owned());
+        let (bridge, _commands) = DbusBridge::test_channel();
         let snapshot = DaemonSnapshot::default();
         let mut state = TransfersViewState::new();
 

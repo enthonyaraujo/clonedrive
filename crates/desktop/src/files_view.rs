@@ -234,40 +234,34 @@ pub(crate) fn render_quota_card(
             return;
         };
         let result = snapshot.quota.as_ref().filter(|(id, _)| *id == account_id);
-        let mut refresh = false;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().interact_size.y = 26.0;
-            ui.spacing_mut().button_padding.y = 3.0;
-            ui.label(
-                RichText::new(t(lang, TextKey::QuotaCardTitle))
-                    .size(18.0)
-                    .strong(),
-            );
-            refresh = ui
-                .add_enabled(
-                    result.is_some(),
-                    egui::Button::new(
-                        RichText::new(t(lang, TextKey::ActionRefresh))
-                            .size(13.0)
-                            .color(palette.accent),
-                    )
-                    .frame_when_inactive(false),
-                )
-                .clicked();
-        });
+        let refresh = ui
+            .horizontal(|ui| {
+                crate::icons::paint_icon(ui, IconKind::Disk, 21., palette.text_primary);
+                ui.label(
+                    RichText::new(t(lang, TextKey::LocalStorage))
+                        .font(crate::components::heading(ui, 14.)),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_enabled_ui(result.is_some(), |ui| {
+                        crate::icons::action(
+                            ui,
+                            IconKind::Sync,
+                            t(lang, TextKey::ActionRefresh),
+                            false,
+                        )
+                        .clicked()
+                    })
+                    .inner
+                })
+                .inner
+            })
+            .inner;
         if refresh || state.quota_requested.as_deref() != Some(&account_id) {
             state.quota_requested = Some(account_id.clone());
             bridge.send(DaemonCommand::LoadQuota {
                 account_id: account_id.clone(),
                 refresh,
             });
-        }
-        if let Some(account) = snapshot
-            .accounts
-            .iter()
-            .find(|a| a.account_id == account_id)
-        {
-            crate::components::single_line(ui, &account.email, 13.0, palette.text_secondary);
         }
         match result {
             Some((_, Some(quota))) => render_quota_bar(ui, palette, lang, quota),
@@ -290,19 +284,18 @@ fn render_quota_bar(ui: &mut Ui, palette: Palette, lang: Language, quota: &Stora
     let bar_text = if quota.has_limit && quota.limit_bytes > 0 {
         format!(
             "{} / {} ({:.1}%)",
-            format_bytes(quota.usage_bytes),
-            format_bytes(quota.limit_bytes),
+            crate::components::format_bytes(lang, quota.usage_bytes),
+            crate::components::format_bytes(lang, quota.limit_bytes),
             frac * 100.0
         )
     } else {
         format!(
             "{} · {}",
-            format_bytes(quota.usage_bytes),
+            crate::components::format_bytes(lang, quota.usage_bytes),
             t(lang, TextKey::QuotaUnlimited)
         )
     };
 
-    ui.label(RichText::new(bar_text).size(15.0).strong());
     if quota.has_limit && quota.limit_bytes > 0 {
         ui.scope(|ui| {
             ui.visuals_mut().extreme_bg_color = palette.border_strong;
@@ -314,11 +307,16 @@ fn render_quota_bar(ui: &mut Ui, palette: Palette, lang: Language, quota: &Stora
         });
     }
     ui.label(
+        RichText::new(bar_text)
+            .size(12.5)
+            .color(palette.text_secondary),
+    )
+    .on_hover_text(
         RichText::new(format!(
             "Drive: {} · {}: {}",
-            format_bytes(quota.usage_in_drive_bytes),
+            crate::components::format_bytes(lang, quota.usage_in_drive_bytes),
             t(lang, TextKey::NavTrash),
-            format_bytes(quota.usage_in_trash_bytes),
+            crate::components::format_bytes(lang, quota.usage_in_trash_bytes),
         ))
         .size(12.0)
         .color(palette.text_secondary),
@@ -449,7 +447,8 @@ pub(crate) fn render_files_view(
             state,
             bridge,
         );
-        ui.add_space(Spacing::SM);
+    } else {
+        listing_controls(ui, lang, view, &account_id, state, bridge);
     }
 
     render_active_dialog(ui, palette, lang, &account_id, state, bridge);
@@ -659,119 +658,180 @@ fn render_toolbar(
                 }
             });
         }
-        let compact = ui.available_width() < 530.0;
-        let search_width =
-            (ui.available_width() - if compact { 198.0 } else { 280.0 }).clamp(160.0, 760.0);
-        ui.horizontal_wrapped(|ui| {
-            // Hybrid search bar (`FM-02`)
-            let search_resp = ui.add(
-                egui::TextEdit::singleline(&mut state.search_query)
-                    .desired_width(search_width)
-                    .margin(egui::Margin::symmetric(16, 10))
-                    .hint_text(t(lang, TextKey::FilesSearchPlaceholder)),
-            );
-            if state.focus_search_next_frame {
-                search_resp.request_focus();
-                state.focus_search_next_frame = false;
-            }
-            ui.checkbox(
-                &mut state.search_local_only,
-                t(
-                    lang,
-                    if compact {
-                        TextKey::SearchLocalCompact
-                    } else {
-                        TextKey::FilesSearchLocal
-                    },
-                ),
-            )
-            .on_hover_text(t(lang, TextKey::FilesSearchLocal));
-            let has_query = !state.search_query.trim().is_empty();
-            let submitted = search_resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-            if (ui
-                .add_enabled(
-                    has_query,
-                    egui::Button::new(t(lang, TextKey::FileSearch)).corner_radius(20),
-                )
-                .clicked()
-                || submitted)
-                && has_query
-            {
-                bridge.send(DaemonCommand::SearchFiles {
-                    account_id: account_id.to_owned(),
-                    query: state.search_query.clone(),
-                    local_only: state.search_local_only,
+        let create = view == CloudViewKind::MyFiles;
+        let width = ui.available_width();
+        ui.horizontal(|ui| {
+            egui::Frame::new()
+                .fill(palette.bg_surface_elevated)
+                .corner_radius(24)
+                .inner_margin(egui::Margin::symmetric(6, 4))
+                .show(ui, |ui| {
+                    ui.set_width(width - if create { 148. } else { 12. });
+                    ui.horizontal(|ui| {
+                        let search = crate::icons::action(
+                            ui,
+                            IconKind::Search,
+                            t(lang, TextKey::FileSearch),
+                            false,
+                        );
+                        let edit = ui.add(
+                            egui::TextEdit::singleline(&mut state.search_query)
+                                .frame(egui::Frame::NONE)
+                                .desired_width((ui.available_width() - 54.).max(78.))
+                                .hint_text(t(lang, TextKey::FilesSearchPlaceholder)),
+                        );
+                        if state.focus_search_next_frame
+                            || (search.clicked() && state.search_query.trim().is_empty())
+                        {
+                            edit.request_focus();
+                            state.focus_search_next_frame = false;
+                        }
+                        let filter = crate::icons::action(
+                            ui,
+                            IconKind::Filter,
+                            t(lang, TextKey::FilesSearchLocal),
+                            state.search_local_only,
+                        );
+                        egui::Popup::menu(&filter).show(|ui| {
+                            ui.checkbox(
+                                &mut state.search_local_only,
+                                t(lang, TextKey::FilesSearchLocal),
+                            );
+                        });
+                        if (search.clicked()
+                            || (edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))))
+                            && !state.search_query.trim().is_empty()
+                        {
+                            bridge.send(DaemonCommand::SearchFiles {
+                                account_id: account_id.to_owned(),
+                                query: state.search_query.clone(),
+                                local_only: state.search_local_only,
+                            });
+                        }
+                    });
+                });
+            if create {
+                let button = ui.add(
+                    egui::Button::new(
+                        RichText::new(format!("+    {}    ", t(lang, TextKey::NewItem)))
+                            .color(palette.accent_on_fill)
+                            .font(crate::components::heading(ui, 14.)),
+                    )
+                    .corner_radius(13)
+                    .fill(palette.accent)
+                    .min_size(egui::vec2(124., 44.)),
+                );
+                paint_at(
+                    ui.painter(),
+                    IconKind::Down,
+                    egui::Rect::from_center_size(
+                        button.rect.right_center() - egui::vec2(19., 0.),
+                        egui::Vec2::splat(18.),
+                    ),
+                    palette.accent_on_fill,
+                );
+                egui::Popup::menu(&button).show(|ui| {
+                    if ui.button(t(lang, TextKey::FilesNewFolder)).clicked() {
+                        state.dialog = FileDialog::NewFolder {
+                            name: String::new(),
+                        };
+                        ui.close();
+                    }
+                    if ui.button(t(lang, TextKey::FilesUpload)).clicked() {
+                        state.dialog = FileDialog::Upload {
+                            local_path: String::new(),
+                        };
+                        ui.close();
+                    }
                 });
             }
         });
-        ui.horizontal_wrapped(|ui| {
-            // List / Grid toggle (`FM-03`)
-            ui.selectable_value(
-                &mut state.layout_mode,
-                FilesLayoutMode::List,
-                t(lang, TextKey::FilesViewList),
-            );
-            ui.selectable_value(
-                &mut state.layout_mode,
-                FilesLayoutMode::Grid,
-                t(lang, TextKey::FilesViewGrid),
-            );
+    });
+}
 
-            // Sort selector
-            egui::ComboBox::from_id_salt("files_sort_combo")
-                .selected_text(sort_label(lang, state.sort_col))
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(
-                        &mut state.sort_col,
-                        SortColumn::Name,
-                        t(lang, TextKey::FilesSortName),
-                    );
-                    ui.selectable_value(
-                        &mut state.sort_col,
-                        SortColumn::Modified,
-                        t(lang, TextKey::FilesSortModified),
-                    );
-                    ui.selectable_value(
-                        &mut state.sort_col,
-                        SortColumn::Size,
-                        t(lang, TextKey::FilesSortSize),
-                    );
-                    ui.selectable_value(
-                        &mut state.sort_col,
-                        SortColumn::MimeType,
-                        t(lang, TextKey::FilesSortType),
-                    );
-                });
-            if ui
-                .button(t(
-                    lang,
-                    if state.sort_asc {
-                        TextKey::SortAscending
-                    } else {
-                        TextKey::SortDescending
-                    },
-                ))
+fn listing_controls(
+    ui: &mut Ui,
+    lang: Language,
+    view: CloudViewKind,
+    account_id: &str,
+    state: &mut FilesViewState,
+    bridge: &DbusBridge,
+) {
+    ui.horizontal(|ui| {
+        let small = ui.available_width() < 500.;
+        if !small {
+            ui.label(
+                RichText::new(t(lang, TextKey::FilesAndFolders))
+                    .font(crate::components::heading(ui, 16.)),
+            );
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            for (mode, kind, key) in [
+                (
+                    FilesLayoutMode::Grid,
+                    IconKind::Grid,
+                    TextKey::FilesViewGrid,
+                ),
+                (
+                    FilesLayoutMode::List,
+                    IconKind::List,
+                    TextKey::FilesViewList,
+                ),
+            ] {
+                if crate::icons::action(ui, kind, t(lang, key), state.layout_mode == mode).clicked()
+                {
+                    state.layout_mode = mode;
+                }
+            }
+            if crate::icons::action(ui, IconKind::Sync, t(lang, TextKey::ActionRefresh), false)
                 .clicked()
             {
-                state.sort_asc = !state.sort_asc;
-            }
-
-            if view == CloudViewKind::MyFiles {
-                if ui.button(t(lang, TextKey::FilesNewFolder)).clicked() {
-                    state.dialog = FileDialog::NewFolder {
-                        name: String::new(),
-                    };
-                }
-                if crate::components::primary(ui, palette, t(lang, TextKey::FilesUpload)).clicked()
-                {
-                    state.dialog = FileDialog::Upload {
-                        local_path: String::new(),
-                    };
-                }
-            }
-            if ui.button(t(lang, TextKey::ActionRefresh)).clicked() {
                 state.trigger_load(view, account_id, true, bridge);
             }
+            if state.layout_mode == FilesLayoutMode::List {
+                return;
+            }
+            let sort = ui.add(
+                egui::Button::new(format!("{}     ", sort_label(lang, state.sort_col)))
+                    .frame_when_inactive(false),
+            );
+            paint_at(
+                ui.painter(),
+                if state.sort_asc {
+                    IconKind::Up
+                } else {
+                    IconKind::Down
+                },
+                egui::Rect::from_center_size(
+                    sort.rect.right_center() - egui::vec2(14., 0.),
+                    egui::Vec2::splat(15.),
+                ),
+                ui.visuals().text_color(),
+            );
+            egui::Popup::menu(&sort)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| {
+                    for col in [
+                        SortColumn::Name,
+                        SortColumn::Modified,
+                        SortColumn::Size,
+                        SortColumn::MimeType,
+                    ] {
+                        if ui
+                            .selectable_label(state.sort_col == col, sort_label(lang, col))
+                            .clicked()
+                        {
+                            state.sort_col = col;
+                        }
+                    }
+                    ui.separator();
+                    ui.selectable_value(&mut state.sort_asc, true, t(lang, TextKey::SortAscending));
+                    ui.selectable_value(
+                        &mut state.sort_asc,
+                        false,
+                        t(lang, TextKey::SortDescending),
+                    );
+                });
         });
     });
 }
@@ -880,6 +940,80 @@ fn render_feedback_and_prompts(
     }
 }
 
+fn render_file_options(
+    ui: &mut Ui,
+    lang: Language,
+    view: CloudViewKind,
+    account_id: &str,
+    item: &DriveNodeDto,
+    state: &mut FilesViewState,
+    bridge: &DbusBridge,
+) {
+    let error_color = ui.visuals().error_fg_color;
+
+    ui.set_min_width(180.);
+    if view == CloudViewKind::Trash {
+        if ui.button(t(lang, TextKey::FilesDeletePermanent)).clicked() {
+            state.dialog = FileDialog::ConfirmPermanentDelete {
+                file_id: item.file_id.clone(),
+                name: item.name.clone(),
+            };
+        }
+    } else {
+        if item.is_workspace_doc && ui.button(t(lang, TextKey::FilesExportWorkspace)).clicked() {
+            state.dialog = FileDialog::ExportWorkspace {
+                file_id: item.file_id.clone(),
+                name: item.sanitized_name.clone(),
+                mime_type: item.mime_type.clone(),
+                export_mime: "application/pdf".to_owned(),
+                dest_path: format!("/tmp/{}.pdf", item.sanitized_name),
+            };
+        }
+        if item.can_rename && ui.button(t(lang, TextKey::FilesRename)).clicked() {
+            state.dialog = FileDialog::Rename {
+                file_id: item.file_id.clone(),
+                new_name: item.name.clone(),
+            };
+        }
+        if item.can_move && ui.button(t(lang, TextKey::FilesMove)).clicked() {
+            state.dialog = FileDialog::Move {
+                file_id: item.file_id.clone(),
+                target_parent_id: "root".to_owned(),
+            };
+        }
+        if !item.is_folder && ui.button(t(lang, TextKey::FilesCopy)).clicked() {
+            state.dialog = FileDialog::Copy {
+                file_id: item.file_id.clone(),
+                target_parent_id: state.current_folder_id().to_owned(),
+                new_name: format!("Copy of {}", item.name),
+            };
+        }
+
+        let star_label = if item.starred {
+            t(lang, TextKey::FilesUnstar)
+        } else {
+            t(lang, TextKey::FilesStar)
+        };
+        if ui.button(star_label).clicked() {
+            bridge.send(DaemonCommand::SetStarred {
+                account_id: account_id.to_owned(),
+                file_id: item.file_id.clone(),
+                starred: !item.starred,
+            });
+        }
+        if item.can_trash
+            && ui
+                .button(RichText::new(t(lang, TextKey::FilesTrash)).color(error_color))
+                .clicked()
+        {
+            bridge.send(DaemonCommand::TrashFile {
+                account_id: account_id.to_owned(),
+                file_id: item.file_id.clone(),
+            });
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_selection_action_bar(
     ui: &mut Ui,
@@ -891,100 +1025,97 @@ fn render_selection_action_bar(
     state: &mut FilesViewState,
     bridge: &DbusBridge,
 ) {
-    surface_card(ui, palette, |ui| {
-        ui.set_width(ui.available_width());
-        ui.horizontal_wrapped(|ui| {
-            if view == CloudViewKind::Trash {
-                if ui.button(t(lang, TextKey::FilesRestore)).clicked() {
-                    bridge.send(DaemonCommand::RestoreFile {
-                        account_id: account_id.to_owned(),
-                        file_id: item.file_id.clone(),
+    egui::Frame::new()
+        .fill(palette.hero)
+        .corner_radius(12)
+        .inner_margin(egui::Margin::symmetric(6, 2))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                if crate::icons::action(
+                    ui,
+                    IconKind::Close,
+                    t(lang, TextKey::ClearSelection),
+                    false,
+                )
+                .clicked()
+                {
+                    state.selected_file_id = None;
+                    state.inspector_open = false;
+                }
+                let compact = ui.available_width() < 485.;
+                if !compact {
+                    ui.label(
+                        RichText::new(t(lang, TextKey::OneSelected))
+                            .color(palette.accent)
+                            .strong(),
+                    );
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let more = crate::icons::action(
+                        ui,
+                        IconKind::More,
+                        t(lang, TextKey::MoreOptions),
+                        false,
+                    );
+                    egui::Popup::menu(&more).show(|ui| {
+                        render_file_options(ui, lang, view, account_id, item, state, bridge);
                     });
-                }
-                if ui.button(t(lang, TextKey::FilesDeletePermanent)).clicked() {
-                    state.dialog = FileDialog::ConfirmPermanentDelete {
-                        file_id: item.file_id.clone(),
-                        name: item.name.clone(),
+                    let details = if compact {
+                        crate::icons::action(
+                            ui,
+                            IconKind::Info,
+                            t(lang, TextKey::FilesDetails),
+                            state.inspector_open,
+                        )
+                    } else {
+                        crate::components::labeled_action(
+                            ui,
+                            palette,
+                            IconKind::Info,
+                            t(lang, TextKey::FilesDetails),
+                        )
                     };
-                }
-            } else {
-                if item.is_workspace_doc {
-                    if ui.button(t(lang, TextKey::FilesOpenBrowser)).clicked() {
-                        bridge.send(DaemonCommand::OpenInBrowser {
-                            account_id: account_id.to_owned(),
-                            file_id: item.file_id.clone(),
-                        });
+                    if details.clicked() {
+                        state.inspector_open = !state.inspector_open;
+                        if state.inspector_open {
+                            bridge.send(DaemonCommand::LoadInspector {
+                                account_id: account_id.to_owned(),
+                                file_id: item.file_id.clone(),
+                            });
+                        }
                     }
-                    if ui.button(t(lang, TextKey::FilesExportWorkspace)).clicked() {
-                        state.dialog = FileDialog::ExportWorkspace {
+                    if view == CloudViewKind::Trash {
+                        if ui.button(t(lang, TextKey::FilesRestore)).clicked() {
+                            bridge.send(DaemonCommand::RestoreFile {
+                                account_id: account_id.to_owned(),
+                                file_id: item.file_id.clone(),
+                            });
+                        }
+                    } else if item.is_workspace_doc {
+                        if ui.button(t(lang, TextKey::FilesOpenBrowser)).clicked() {
+                            bridge.send(DaemonCommand::OpenInBrowser {
+                                account_id: account_id.to_owned(),
+                                file_id: item.file_id.clone(),
+                            });
+                        }
+                    } else if !item.is_folder
+                        && crate::components::labeled_action(
+                            ui,
+                            palette,
+                            IconKind::Transfers,
+                            t(lang, TextKey::FilesDownload),
+                        )
+                        .clicked()
+                    {
+                        state.dialog = FileDialog::Download {
                             file_id: item.file_id.clone(),
-                            name: item.sanitized_name.clone(),
-                            mime_type: item.mime_type.clone(),
-                            export_mime: "application/pdf".to_owned(),
-                            dest_path: format!("/tmp/{}.pdf", item.sanitized_name),
+                            dest_path: format!("/tmp/{}", item.sanitized_name),
                         };
                     }
-                } else if !item.is_folder && ui.button(t(lang, TextKey::FilesDownload)).clicked() {
-                    state.dialog = FileDialog::Download {
-                        file_id: item.file_id.clone(),
-                        dest_path: format!("/tmp/{}", item.sanitized_name),
-                    };
-                }
-
-                if item.can_rename && ui.button(t(lang, TextKey::FilesRename)).clicked() {
-                    state.dialog = FileDialog::Rename {
-                        file_id: item.file_id.clone(),
-                        new_name: item.name.clone(),
-                    };
-                }
-                if item.can_move && ui.button(t(lang, TextKey::FilesMove)).clicked() {
-                    state.dialog = FileDialog::Move {
-                        file_id: item.file_id.clone(),
-                        target_parent_id: "root".to_owned(),
-                    };
-                }
-                if !item.is_folder && ui.button(t(lang, TextKey::FilesCopy)).clicked() {
-                    state.dialog = FileDialog::Copy {
-                        file_id: item.file_id.clone(),
-                        target_parent_id: state.current_folder_id().to_owned(),
-                        new_name: format!("Copy of {}", item.name),
-                    };
-                }
-
-                let star_label = if item.starred {
-                    t(lang, TextKey::FilesUnstar)
-                } else {
-                    t(lang, TextKey::FilesStar)
-                };
-                if ui.button(star_label).clicked() {
-                    bridge.send(DaemonCommand::SetStarred {
-                        account_id: account_id.to_owned(),
-                        file_id: item.file_id.clone(),
-                        starred: !item.starred,
-                    });
-                }
-                if item.can_trash && ui.button(t(lang, TextKey::FilesTrash)).clicked() {
-                    bridge.send(DaemonCommand::TrashFile {
-                        account_id: account_id.to_owned(),
-                        file_id: item.file_id.clone(),
-                    });
-                }
-            }
-
-            if ui
-                .selectable_label(state.inspector_open, t(lang, TextKey::FilesDetails))
-                .clicked()
-            {
-                state.inspector_open = !state.inspector_open;
-                if state.inspector_open {
-                    bridge.send(DaemonCommand::LoadInspector {
-                        account_id: account_id.to_owned(),
-                        file_id: item.file_id.clone(),
-                    });
-                }
-            }
+                });
+            });
         });
-    });
 }
 
 #[allow(clippy::too_many_lines)]
@@ -1232,6 +1363,158 @@ fn render_active_dialog(
     ui.add_space(Spacing::SM);
 }
 
+fn sort_by(state: &mut FilesViewState, column: SortColumn) {
+    state.sort_asc = state.sort_col != column || !state.sort_asc;
+    state.sort_col = column;
+}
+
+fn hidden_sort_fields(
+    ui: &mut Ui,
+    palette: Palette,
+    lang: Language,
+    state: &mut FilesViewState,
+    wide: bool,
+    anchor: egui::Pos2,
+) {
+    let more = ui.put(
+        egui::Rect::from_center_size(anchor + egui::vec2(45., 0.), egui::vec2(34., 32.)),
+        egui::Button::new("").frame_when_inactive(false),
+    );
+    more.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, t(lang, TextKey::OtherSortFields))
+    });
+    let hidden =
+        state.sort_col == SortColumn::MimeType || (!wide && state.sort_col == SortColumn::Modified);
+    paint_at(
+        ui.painter(),
+        IconKind::Down,
+        egui::Rect::from_center_size(more.rect.center(), egui::Vec2::splat(16.)),
+        if hidden {
+            palette.accent
+        } else {
+            palette.text_secondary
+        },
+    );
+    if hidden {
+        let label = sort_label(lang, state.sort_col);
+        let rect = ui.painter().text(
+            more.rect.right_center(),
+            egui::Align2::LEFT_CENTER,
+            label,
+            crate::components::heading(ui, 13.),
+            palette.accent,
+        );
+        paint_at(
+            ui.painter(),
+            if state.sort_asc {
+                IconKind::Up
+            } else {
+                IconKind::Down
+            },
+            egui::Rect::from_center_size(
+                rect.right_center() + egui::vec2(12., 0.),
+                egui::Vec2::splat(15.),
+            ),
+            palette.accent,
+        );
+    }
+    egui::Popup::menu(&more.on_hover_text(t(lang, TextKey::OtherSortFields))).show(|ui| {
+        for col in [SortColumn::MimeType, SortColumn::Modified] {
+            if col == SortColumn::Modified && wide {
+                continue;
+            }
+            if ui
+                .selectable_label(state.sort_col == col, sort_label(lang, col))
+                .clicked()
+            {
+                sort_by(state, col);
+                ui.close();
+            }
+        }
+    });
+}
+
+fn list_header(
+    ui: &mut Ui,
+    palette: Palette,
+    lang: Language,
+    state: &mut FilesViewState,
+    wide: bool,
+) {
+    let header = ui
+        .allocate_exact_size(egui::vec2(ui.available_width(), 34.), egui::Sense::hover())
+        .0;
+    let x = header.left() + 10.;
+    let right = header.right() - 14.;
+    let mut column = |col: SortColumn, end: f32| {
+        let name = sort_label(lang, col);
+        let galley = ui.painter().layout_no_wrap(
+            name.to_owned(),
+            crate::components::heading(ui, 13.),
+            palette.text_secondary,
+        );
+        let left = if col == SortColumn::Name {
+            x
+        } else {
+            end - galley.size().x
+        };
+        let rect = egui::Rect::from_center_size(
+            egui::pos2(left + galley.size().x / 2., header.center().y),
+            galley.size(),
+        );
+        let arrow_space = if col == SortColumn::Name {
+            egui::vec2(11., 0.)
+        } else {
+            egui::vec2(-11., 0.)
+        };
+        let hit = rect.expand2(egui::vec2(12., 8.)).translate(arrow_space);
+        let response = ui.interact(
+            hit,
+            ui.make_persistent_id(("sort_list", col as u8)),
+            egui::Sense::click(),
+        );
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+        if response.hovered() || response.has_focus() {
+            ui.painter()
+                .rect_filled(hit, 8, palette.bg_surface_elevated);
+        }
+        ui.painter()
+            .galley(rect.min, galley, palette.text_secondary);
+        if state.sort_col == col {
+            let center = if col == SortColumn::Name {
+                rect.right_center()
+            } else {
+                rect.left_center()
+            } + arrow_space;
+            paint_at(
+                ui.painter(),
+                if state.sort_asc {
+                    IconKind::Up
+                } else {
+                    IconKind::Down
+                },
+                egui::Rect::from_center_size(center, egui::Vec2::splat(15.)),
+                palette.accent,
+            );
+        }
+        if response.clicked() {
+            sort_by(state, col);
+        }
+        rect
+    };
+    let name = column(SortColumn::Name, x);
+    if wide {
+        column(SortColumn::Modified, right - 128.);
+    }
+    column(SortColumn::Size, right);
+    hidden_sort_fields(ui, palette, lang, state, wide, name.right_center());
+    ui.painter().hline(
+        header.x_range(),
+        header.bottom(),
+        Stroke::new(1., palette.border_subtle),
+    );
+}
+
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn render_virtual_list(
     ui: &mut Ui,
@@ -1247,35 +1530,7 @@ fn render_virtual_list(
     bench_scroll_offset: Option<f32>,
 ) {
     let wide = ui.available_width() >= 570.0;
-    let header = ui
-        .allocate_exact_size(egui::vec2(ui.available_width(), 32.0), egui::Sense::hover())
-        .0;
-    let header_text = |x, align, key| {
-        ui.painter().text(
-            egui::pos2(x, header.center().y),
-            align,
-            t(lang, key),
-            egui::FontId::proportional(13.0),
-            palette.text_secondary,
-        );
-    };
-    header_text(
-        header.left() + 12.0,
-        egui::Align2::LEFT_CENTER,
-        TextKey::FilesSortName,
-    );
-    if wide {
-        header_text(
-            header.right() - 142.0,
-            egui::Align2::RIGHT_CENTER,
-            TextKey::FilesSortModified,
-        );
-    }
-    header_text(
-        header.right() - 14.0,
-        egui::Align2::RIGHT_CENTER,
-        TextKey::FilesSortSize,
-    );
+    list_header(ui, palette, lang, state, wide);
     ui.spacing_mut().item_spacing.y = 0.0;
     let mut scroll = egui::ScrollArea::vertical()
         .id_salt("cloud_files_virtual_list")
@@ -1320,7 +1575,17 @@ fn render_virtual_list(
                 rect.left_center() + egui::vec2(23.0, 0.0),
                 egui::Vec2::splat(24.0),
             );
-            file_icon(painter, icon, item, palette);
+            if is_selected {
+                painter.circle_filled(icon.center(), 11., palette.accent);
+                paint_at(
+                    painter,
+                    IconKind::Check,
+                    icon.shrink(4.),
+                    palette.accent_on_fill,
+                );
+            } else {
+                file_icon(painter, icon, item, palette);
+            }
             let y = rect.center().y;
             let end = rect.right() - if wide { 250.0 } else { 110.0 };
             let name_rect = egui::Rect::from_min_max(
@@ -1332,7 +1597,7 @@ fn render_virtual_list(
                 resp.clone().on_hover_text(&name);
             }
             if wide {
-                let date = item.modified_time.get(..10).unwrap_or("—");
+                let date = display_date(&item.modified_time, lang);
                 painter.text(
                     egui::pos2(rect.right() - 142.0, y),
                     egui::Align2::RIGHT_CENTER,
@@ -1344,7 +1609,7 @@ fn render_virtual_list(
             let bytes = if item.is_folder || item.is_workspace_doc {
                 "—".to_owned()
             } else {
-                format_bytes(item.size_bytes)
+                crate::components::format_bytes(lang, item.size_bytes)
             };
             painter.text(
                 egui::pos2(rect.right() - 14.0, y),
@@ -1458,7 +1723,7 @@ fn render_virtual_grid(
                     } else if item.is_workspace_doc {
                         "Workspace".into()
                     } else {
-                        format_bytes(item.size_bytes)
+                        crate::components::format_bytes(lang, item.size_bytes)
                     };
                     ui.painter().text(
                         tile.right_top() + egui::vec2(-14.0, 27.0),
@@ -1568,15 +1833,16 @@ fn render_inspector_panel(
                     ui.label(format!(
                         "{}: {}",
                         t(lang, TextKey::FilesSortSize),
-                        format_bytes(item.size_bytes)
+                        crate::components::format_bytes(lang, item.size_bytes)
                     ));
                 }
                 if !item.modified_time.is_empty() {
                     ui.label(format!(
                         "{}: {}",
                         t(lang, TextKey::FilesSortModified),
-                        item.modified_time
-                    ));
+                        display_date(&item.modified_time, lang)
+                    ))
+                    .on_hover_text(&item.modified_time);
                 }
                 let actions: Vec<_> = [
                     (item.can_edit, TextKey::FilesAllowEdit),
@@ -1629,7 +1895,7 @@ fn render_inspector_panel(
                             RichText::new(format!(
                                 "{} · {} · {}",
                                 rev.revision_id,
-                                format_bytes(rev.size_bytes),
+                                crate::components::format_bytes(lang, rev.size_bytes),
                                 rev.modified_time
                             ))
                             .monospace()
@@ -1930,11 +2196,7 @@ fn sort_label(lang: Language, col: SortColumn) -> &'static str {
 }
 
 fn file_icon(p: &egui::Painter, rect: egui::Rect, item: &DriveNodeDto, palette: Palette) {
-    if item.is_folder {
-        paint_at(p, IconKind::MyFiles, rect, palette.text_secondary);
-    } else {
-        crate::icons::document(p, rect, &item.name);
-    }
+    crate::icons::document(p, rect, &item.name, item.is_folder);
     if item.starred {
         let star = egui::Rect::from_center_size(
             rect.right_bottom() - egui::vec2(2.0, 3.0),
@@ -1942,6 +2204,30 @@ fn file_icon(p: &egui::Painter, rect: egui::Rect, item: &DriveNodeDto, palette: 
         );
         p.circle_filled(star.center(), 8.0, palette.bg_surface);
         paint_at(p, IconKind::Starred, star, palette.accent);
+    }
+}
+
+fn display_date(timestamp: &str, lang: Language) -> String {
+    let Some(date) = timestamp.get(..10) else {
+        return "—".into();
+    };
+    let mut parts = date.split('-');
+    if let (Some(year), Some(month), Some(day), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+        && year.len() == 4
+        && month.len() == 2
+        && day.len() == 2
+        && [year, month, day]
+            .iter()
+            .all(|part| part.bytes().all(|b| b.is_ascii_digit()))
+    {
+        if lang == Language::PtBr {
+            format!("{day}/{month}/{year}")
+        } else {
+            format!("{month}/{day}/{year}")
+        }
+    } else {
+        "—".into()
     }
 }
 
@@ -1970,25 +2256,6 @@ fn paint_name(ui: &Ui, rect: egui::Rect, name: &str, palette: Palette) -> bool {
         palette.text_primary,
     );
     elided
-}
-
-/// Formats a byte count into a clean binary-prefixed human string (`KiB`, `MiB`, `GiB`).
-pub(crate) fn format_bytes(bytes: u64) -> String {
-    const KIB: f64 = 1024.0;
-    const MIB: f64 = KIB * 1024.0;
-    const GIB: f64 = MIB * 1024.0;
-    let b = bytes as f64;
-    if b >= 1024.0 * GIB {
-        format!("{:.2} TiB", b / (1024.0 * GIB))
-    } else if b >= GIB {
-        format!("{:.2} GiB", b / GIB)
-    } else if b >= MIB {
-        format!("{:.1} MiB", b / MIB)
-    } else if b >= KIB {
-        format!("{:.1} KiB", b / KIB)
-    } else {
-        format!("{bytes} B")
-    }
 }
 
 /// Builds a deterministic 10,000-item folder fixture combining `TS-02` (10k siblings) and `TS-04`
@@ -2052,6 +2319,26 @@ pub(crate) fn build_ts02_ts04_dataset(count: usize) -> Vec<DriveNodeDto> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn column_clicks_reverse_only_the_current_sort() {
+        let mut state = FilesViewState::new();
+        sort_by(&mut state, SortColumn::Name);
+        assert!(!state.sort_asc);
+        sort_by(&mut state, SortColumn::Size);
+        assert!(state.sort_asc);
+        assert_eq!(state.sort_col, SortColumn::Size);
+    }
+
+    #[test]
+    fn date_labels_preserve_the_drive_calendar_date() {
+        assert_eq!(
+            display_date("2026-12-18T00:00:00Z", Language::PtBr),
+            "18/12/2026"
+        );
+        assert_eq!(display_date("2026-12-18", Language::En), "12/18/2026");
+        assert_eq!(display_date("unknown", Language::PtBr), "—");
+    }
 
     #[test]
     fn ts02_and_ts04_10k_items_sort_filter_and_disambiguate_fast() {

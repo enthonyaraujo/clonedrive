@@ -18,7 +18,7 @@ pub(crate) fn status_badge(ui: &mut Ui, label: &str, colors: BadgeColors) {
         rect,
         Radius::PILL,
         colors.bg,
-        Stroke::new(1.0, colors.border),
+        Stroke::NONE,
         egui::StrokeKind::Inside,
     );
     ui.painter()
@@ -43,7 +43,7 @@ pub(crate) fn primary(ui: &mut Ui, palette: Palette, label: &str) -> egui::Respo
     ui.add(
         egui::Button::new(RichText::new(label).color(palette.accent_on_fill).strong())
             .fill(palette.accent)
-            .corner_radius(20)
+            .corner_radius(12)
             .min_size(egui::vec2(0.0, 40.0)),
     )
 }
@@ -55,9 +55,16 @@ pub(crate) fn tab(ui: &mut Ui, palette: Palette, active: bool, label: &str) -> e
         palette.text_secondary
     };
     let r = ui.add(
-        egui::Button::new(RichText::new(label).color(ink).strong())
-            .frame_when_inactive(false)
-            .min_size(egui::vec2(0.0, 40.0)),
+        egui::Button::new(RichText::new(label).color(ink).font(heading(
+            ui,
+            if ui.spacing().button_padding.x < 7. {
+                12.5
+            } else {
+                14.
+            },
+        )))
+        .frame_when_inactive(false)
+        .min_size(egui::vec2(0.0, 40.0)),
     );
     if active {
         let mut bar = r.rect.shrink2(egui::vec2(9.0, 0.0));
@@ -211,4 +218,60 @@ pub(crate) fn design_system_gallery(
             }
         });
     });
+}
+
+pub(crate) fn heading(ui: &Ui, size: f32) -> egui::FontId {
+    let mut font = egui::TextStyle::Heading.resolve(ui.style());
+    font.size = size;
+    font
+}
+
+pub(crate) fn labeled_action(
+    ui: &mut Ui,
+    palette: Palette,
+    icon: crate::icons::IconKind,
+    label: &str,
+) -> egui::Response {
+    let button = ui.add(
+        egui::Button::new(
+            RichText::new(format!("      {label}"))
+                .font(heading(ui, 14.))
+                .color(palette.accent),
+        )
+        .frame_when_inactive(false),
+    );
+    crate::icons::paint_at(
+        ui.painter(),
+        icon,
+        egui::Rect::from_center_size(
+            button.rect.left_center() + egui::vec2(19., 0.),
+            egui::Vec2::splat(18.),
+        ),
+        palette.accent,
+    );
+    button
+}
+
+/// Formats a byte count into a clean binary-prefixed human string (`KiB`, `MiB`, `GiB`).
+pub(crate) fn format_bytes(lang: Language, bytes: u64) -> String {
+    const KIB: f64 = 1024.0;
+    const MIB: f64 = KIB * 1024.0;
+    const GIB: f64 = MIB * 1024.0;
+    let b = bytes as f64;
+    let label = if b >= 1024.0 * GIB {
+        format!("{:.2} TiB", b / (1024.0 * GIB))
+    } else if b >= GIB {
+        format!("{:.2} GiB", b / GIB)
+    } else if b >= MIB {
+        format!("{:.1} MiB", b / MIB)
+    } else if b >= KIB {
+        format!("{:.1} KiB", b / KIB)
+    } else {
+        format!("{bytes} B")
+    };
+    if lang == Language::PtBr {
+        label.replace('.', ",")
+    } else {
+        label
+    }
 }
