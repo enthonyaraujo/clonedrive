@@ -324,6 +324,12 @@ impl DesktopApp {
                                     ui.vertical(|ui| {
                                         ui.set_width((form_width - 54.0).max(100.0));
                                         ui.spacing_mut().item_spacing = egui::vec2(8.0, 9.0);
+                                        crate::accounts_view::render_removal_feedback(
+                                            ui,
+                                            palette,
+                                            lang,
+                                            snapshot.removal,
+                                        );
                                         if snapshot.connected {
                                             ui.label(
                                                 RichText::new(t(
@@ -1190,10 +1196,13 @@ impl eframe::App for DesktopApp {
                 self.files_view = FilesViewState::new();
                 self.sync_view = SyncViewState::new();
             }
+            self.accounts_view.confirming_remove_id = None;
             self.render_welcome(ui, &snapshot);
             return;
         }
-        self.handle_keyboard_shortcuts(&ctx);
+        if self.accounts_view.confirming_remove_id.is_none() {
+            self.handle_keyboard_shortcuts(&ctx);
+        }
         self.render_workspace(ui, &snapshot, scroll_offset);
         // Always surface blocking Mass-Deletion Safety Modal regardless of active view (`T-D01`).
         if self.active_view != NavView::Sync && !snapshot.sync_status.mass_delete_gates.is_empty() {

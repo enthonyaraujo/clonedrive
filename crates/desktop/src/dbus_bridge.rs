@@ -215,6 +215,15 @@ pub(crate) enum DaemonCommand {
     },
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum RemovalState {
+    #[default]
+    Idle,
+    Pending,
+    Removed,
+    Failed,
+}
+
 /// Live snapshot shared between the background D-Bus task and the reactive UI.
 ///
 /// Strictly non-secret metadata only.
@@ -225,6 +234,7 @@ pub(crate) struct DaemonSnapshot {
     pub(crate) status: Option<DaemonStatus>,
     pub(crate) version: Option<DaemonVersionInfo>,
     pub(crate) accounts: Vec<AccountSummary>,
+    pub(crate) removal: RemovalState,
     pub(crate) login_in_progress: bool,
     pub(crate) login_feedback: Option<Result<String, String>>,
     pub(crate) last_error: Option<String>,
@@ -284,6 +294,19 @@ pub(crate) struct DbusBridge {
 }
 
 impl DbusBridge {
+    #[cfg(test)]
+    pub(crate) fn test_channel() -> (Self, mpsc::UnboundedReceiver<DaemonCommand>) {
+        let (command_tx, rx) = mpsc::unbounded_channel();
+        (
+            Self {
+                snapshot: Arc::default(),
+                command_tx,
+                bus_name: String::new(),
+            },
+            rx,
+        )
+    }
+
     /// Spawns a single lightweight background thread running a `current_thread` Tokio runtime
     /// that talks to `clonedrived` over session D-Bus and wakes `egui` ONLY on state changes.
     pub(crate) fn spawn(ctx: egui::Context, bus_name: String) -> Self {
@@ -330,7 +353,21 @@ impl DbusBridge {
 
     /// Sends an asynchronous command to the D-Bus worker thread.
     pub(crate) fn send(&self, cmd: DaemonCommand) {
-        let _ = self.command_tx.send(cmd);
+        if matches!(cmd, DaemonCommand::RemoveAccount { .. }) {
+            // Mark the request before enqueueing, even if the worker is busy syncing.
+            if let Ok(mut snapshot) = self.snapshot.lock() {
+                if snapshot.removal == RemovalState::Pending {
+                    return;
+                }
+                snapshot.removal = if self.command_tx.send(cmd).is_ok() {
+                    RemovalState::Pending
+                } else {
+                    RemovalState::Failed
+                };
+            }
+        } else {
+            let _ = self.command_tx.send(cmd);
+        }
     }
 }
 
@@ -582,6 +619,7 @@ async fn handle_command(
             client_secret,
         } => {
             update_snapshot(snapshot, ctx, |s| {
+                s.removal = RemovalState::Idle;
                 s.login_in_progress = true;
                 s.login_feedback = None;
             });
@@ -609,17 +647,21 @@ async fn handle_command(
             account_id,
             revoke_remote,
             delete_local_state,
-        } => match proxy
-            .remove_account(&account_id, revoke_remote, delete_local_state)
-            .await
-        {
-            Ok(_) => {
-                refresh_from_daemon(proxy, transfers, sync, offline, fuse, snapshot, ctx).await;
-            }
-            Err(err) => update_snapshot(snapshot, ctx, |s| {
-                s.login_feedback = Some(Err(err.to_string()));
-            }),
-        },
+        } => {
+            let result = proxy
+                .remove_account(&account_id, revoke_remote, delete_local_state)
+                .await;
+            // A failed cache purge may follow a successful unlink. Re-read membership
+            // even on error and keep that outcome separate from sign-in feedback.
+            refresh_from_daemon(proxy, transfers, sync, offline, fuse, snapshot, ctx).await;
+            update_snapshot(snapshot, ctx, |s| {
+                s.removal = if matches!(result, Ok(true)) {
+                    RemovalState::Removed
+                } else {
+                    RemovalState::Failed
+                };
+            });
+        }
         DaemonCommand::ClearFilePrompts => {
             update_snapshot(snapshot, ctx, |s| {
                 s.pending_abuse_consent = None;
@@ -1530,6 +1572,27 @@ async fn read_portal_prefers_dark(connection: &zbus::Connection) -> Option<bool>
 #[cfg(test)]
 mod account_tests {
     use super::*;
+
+    #[test]
+    fn removal_reports_a_closed_worker_and_ignores_duplicate_requests() {
+        let (bridge, mut commands) = DbusBridge::test_channel();
+        let request = DaemonCommand::RemoveAccount {
+            account_id: "example".into(),
+            revoke_remote: false,
+            delete_local_state: false,
+        };
+        bridge.send(request.clone());
+        bridge.send(request.clone());
+        assert_eq!(bridge.snapshot().removal, RemovalState::Pending);
+        assert!(commands.try_recv().is_ok());
+        assert!(commands.try_recv().is_err());
+
+        let (closed, receiver) = DbusBridge::test_channel();
+        drop(receiver);
+        closed.send(request);
+        assert_eq!(closed.snapshot().removal, RemovalState::Failed);
+        assert!(closed.snapshot().login_feedback.is_none());
+    }
 
     #[test]
     fn switching_accounts_clears_private_file_state_and_pending_prompts() {

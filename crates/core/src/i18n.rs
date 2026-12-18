@@ -176,6 +176,12 @@ pub enum TextKey {
     AccountsSignInButton,
     AccountsSigningIn,
     AccountsRemoveButton,
+    AccountsRemoveTitle,
+    AccountsRemoveHint,
+    AccountsRemoving,
+    AccountsRemoved,
+    AccountsRemoveFailed,
+    AccountsPurgeWarning,
     AccountsConfirmRemove,
     AccountsCancelButton,
     AccountsRevokeRemote,
@@ -428,6 +434,12 @@ pub const ALL_TEXT_KEYS: &[TextKey] = &[
     TextKey::AccountsSignInButton,
     TextKey::AccountsSigningIn,
     TextKey::AccountsRemoveButton,
+    TextKey::AccountsRemoveTitle,
+    TextKey::AccountsRemoveHint,
+    TextKey::AccountsRemoving,
+    TextKey::AccountsRemoved,
+    TextKey::AccountsRemoveFailed,
+    TextKey::AccountsPurgeWarning,
     TextKey::AccountsConfirmRemove,
     TextKey::AccountsCancelButton,
     TextKey::AccountsRevokeRemote,
@@ -710,10 +722,22 @@ const fn translate_en(key: TextKey) -> &'static str {
         TextKey::AccountsSignInButton => "Continue in browser",
         TextKey::AccountsSigningIn => "Finish signing in through your browser…",
         TextKey::AccountsRemoveButton => "Sign out / Remove",
+        TextKey::AccountsRemoveTitle => "Disconnect this account?",
+        TextKey::AccountsRemoveHint => {
+            "Sync will stop on this computer. Files in Google Drive and in your synced folders will stay where they are."
+        }
+        TextKey::AccountsRemoving => "Disconnecting… Waiting for the service to finish.",
+        TextKey::AccountsRemoved => "Account disconnected from this computer.",
+        TextKey::AccountsRemoveFailed => {
+            "Could not confirm disconnection. Check the service and the Linux keyring, then try again."
+        }
+        TextKey::AccountsPurgeWarning => {
+            "This permanently deletes the local database and cached data for this account."
+        }
         TextKey::AccountsConfirmRemove => "Confirm Removal",
         TextKey::AccountsCancelButton => "Cancel",
-        TextKey::AccountsRevokeRemote => "Revoke token at Google",
-        TextKey::AccountsPurgeLocal => "Delete isolated local cache & state DB",
+        TextKey::AccountsRevokeRemote => "Revoke CloneDrive access at Google",
+        TextKey::AccountsPurgeLocal => "Also delete the local cache and database",
         TextKey::AccountsStatusAuthenticated => "Authenticated",
         TextKey::AccountsStatusReauthRequired => "Re-auth Required",
         TextKey::AccountsStatusSignedOut => "Signed Out",
@@ -1011,10 +1035,22 @@ const fn translate_pt_br(key: TextKey) -> &'static str {
         TextKey::AccountsSignInButton => "Continuar no navegador",
         TextKey::AccountsSigningIn => "Conclua o login no navegador…",
         TextKey::AccountsRemoveButton => "Desconectar / Remover",
+        TextKey::AccountsRemoveTitle => "Desconectar esta conta?",
+        TextKey::AccountsRemoveHint => {
+            "A sincronização vai parar neste computador. Os arquivos no Google Drive e nas pastas sincronizadas serão mantidos."
+        }
+        TextKey::AccountsRemoving => "Desconectando… Aguardando o serviço concluir.",
+        TextKey::AccountsRemoved => "Conta desconectada deste computador.",
+        TextKey::AccountsRemoveFailed => {
+            "Não foi possível confirmar a desconexão. Verifique o serviço e o chaveiro do Linux e tente novamente."
+        }
+        TextKey::AccountsPurgeWarning => {
+            "O banco de dados e o cache desta conta serão apagados definitivamente."
+        }
         TextKey::AccountsConfirmRemove => "Confirmar remoção",
         TextKey::AccountsCancelButton => "Cancelar",
-        TextKey::AccountsRevokeRemote => "Revogar token no Google",
-        TextKey::AccountsPurgeLocal => "Apagar cache e banco local isolado",
+        TextKey::AccountsRevokeRemote => "Revogar o acesso do CloneDrive no Google",
+        TextKey::AccountsPurgeLocal => "Apagar também o cache e o banco de dados local",
         TextKey::AccountsStatusAuthenticated => "Autenticado",
         TextKey::AccountsStatusReauthRequired => "Reautenticação necessária",
         TextKey::AccountsStatusSignedOut => "Desconectado",

@@ -1,5 +1,5 @@
 use crate::components::{status_badge, surface_card};
-use crate::dbus_bridge::{DaemonCommand, DaemonSnapshot, DbusBridge};
+use crate::dbus_bridge::{DaemonCommand, DaemonSnapshot, DbusBridge, RemovalState};
 use crate::icons::{IconKind, paint_icon};
 use crate::theme::{Palette, Spacing};
 use clonedrive_core::{Language, TextKey, t};
@@ -17,8 +17,8 @@ pub(crate) struct AccountsViewState {
     client_secret: Zeroizing<String>,
     cloud_result: Option<std::io::Result<()>>,
     pub(crate) confirming_remove_id: Option<String>,
-    pub(crate) revoke_remote: bool,
-    pub(crate) purge_local: bool,
+    revoke_remote: bool,
+    purge_local: bool,
 }
 
 impl AccountsViewState {
@@ -38,7 +38,9 @@ pub(crate) fn render_accounts_view(
     bridge: &DbusBridge,
     state: &mut AccountsViewState,
 ) {
-    render_linked_accounts_card(ui, palette, lang, snapshot, bridge, state);
+    render_removal_feedback(ui, palette, lang, snapshot.removal);
+    render_linked_accounts_card(ui, palette, lang, snapshot, state);
+    render_removal_dialog(ui.ctx(), palette, lang, snapshot, bridge, state);
     ui.add_space(Spacing::LG);
     surface_card(ui, palette, |ui| {
         ui.set_width(ui.available_width());
@@ -61,7 +63,6 @@ fn render_linked_accounts_card(
     palette: Palette,
     lang: Language,
     snapshot: &DaemonSnapshot,
-    bridge: &DbusBridge,
     state: &mut AccountsViewState,
 ) {
     surface_card(ui, palette, |ui| {
@@ -87,7 +88,11 @@ fn render_linked_accounts_card(
         }
 
         for acct in &snapshot.accounts {
-            render_account_row(ui, palette, lang, acct, bridge, state);
+            ui.push_id(&acct.account_id, |ui| {
+                ui.add_enabled_ui(snapshot.removal != RemovalState::Pending, |ui| {
+                    render_account_row(ui, palette, lang, acct, state);
+                });
+            });
             ui.add_space(Spacing::SM);
         }
     });
@@ -98,7 +103,6 @@ fn render_account_row(
     palette: Palette,
     lang: Language,
     acct: &AccountSummary,
-    bridge: &DbusBridge,
     state: &mut AccountsViewState,
 ) {
     egui::Frame::new()
@@ -178,7 +182,7 @@ fn render_account_row(
             }
 
             ui.add_space(Spacing::SM);
-            render_account_row_actions(ui, palette, lang, acct, bridge, state);
+            render_account_row_actions(ui, palette, lang, acct, state);
         });
 }
 
@@ -187,41 +191,8 @@ fn render_account_row_actions(
     palette: Palette,
     lang: Language,
     acct: &AccountSummary,
-    bridge: &DbusBridge,
     state: &mut AccountsViewState,
 ) {
-    let confirming = state.confirming_remove_id.as_deref() == Some(&acct.account_id);
-    if confirming {
-        ui.horizontal_wrapped(|ui| {
-            ui.checkbox(
-                &mut state.revoke_remote,
-                t(lang, TextKey::AccountsRevokeRemote),
-            );
-            ui.checkbox(&mut state.purge_local, t(lang, TextKey::AccountsPurgeLocal));
-        });
-        ui.add_space(Spacing::XS);
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .button(
-                    RichText::new(t(lang, TextKey::AccountsConfirmRemove)).color(palette.error.fg),
-                )
-                .clicked()
-            {
-                bridge.send(DaemonCommand::RemoveAccount {
-                    account_id: acct.account_id.clone(),
-                    revoke_remote: state.revoke_remote,
-                    delete_local_state: state.purge_local,
-                });
-                state.confirming_remove_id = None;
-                state.purge_local = false;
-            }
-            if ui.button(t(lang, TextKey::AccountsCancelButton)).clicked() {
-                state.confirming_remove_id = None;
-            }
-        });
-        return;
-    }
-
     if ui
         .add(
             egui::Button::new(
@@ -234,6 +205,98 @@ fn render_account_row_actions(
         state.confirming_remove_id = Some(acct.account_id.clone());
         state.revoke_remote = true;
         state.purge_local = false;
+        ui.ctx().request_repaint();
+    }
+}
+
+pub(crate) fn render_removal_feedback(
+    ui: &mut Ui,
+    palette: Palette,
+    lang: Language,
+    removal: RemovalState,
+) {
+    let (key, color) = match removal {
+        RemovalState::Idle => return,
+        RemovalState::Pending => (TextKey::AccountsRemoving, palette.text_secondary),
+        RemovalState::Removed => (TextKey::AccountsRemoved, palette.synced.fg),
+        RemovalState::Failed => (TextKey::AccountsRemoveFailed, palette.error.fg),
+    };
+    ui.colored_label(color, t(lang, key));
+}
+
+fn render_removal_dialog(
+    ctx: &egui::Context,
+    palette: Palette,
+    lang: Language,
+    snapshot: &DaemonSnapshot,
+    bridge: &DbusBridge,
+    state: &mut AccountsViewState,
+) {
+    let Some(id) = state.confirming_remove_id.as_deref() else {
+        return;
+    };
+    let Some(account) = snapshot.accounts.iter().find(|a| a.account_id == id) else {
+        state.confirming_remove_id = None;
+        return;
+    };
+    let mut confirm = false;
+    let mut cancel = false;
+    let bounds = ctx.content_rect();
+    let dialog = egui::Modal::new(egui::Id::unique(("remove-account", id)))
+        .frame(
+            egui::Frame::window(&ctx.global_style())
+                .inner_margin(22)
+                .corner_radius(20),
+        )
+        .show(ctx, |ui| {
+            ui.set_width((bounds.width() - 76.0).clamp(160.0, 430.0));
+            ui.spacing_mut().item_spacing.y = 10.0;
+            ui.label(
+                RichText::new(t(lang, TextKey::AccountsRemoveTitle))
+                    .size(21.0)
+                    .strong(),
+            );
+            egui::ScrollArea::vertical()
+                .max_height((bounds.height() - 200.0).max(70.0))
+                .show(ui, |ui| {
+                    ui.label(RichText::new(&account.email).strong().color(palette.accent));
+                    ui.label(t(lang, TextKey::AccountsRemoveHint));
+                    ui.checkbox(
+                        &mut state.revoke_remote,
+                        t(lang, TextKey::AccountsRevokeRemote),
+                    );
+                    ui.checkbox(&mut state.purge_local, t(lang, TextKey::AccountsPurgeLocal));
+                    if state.purge_local {
+                        ui.colored_label(palette.error.fg, t(lang, TextKey::AccountsPurgeWarning));
+                    }
+                });
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                cancel = ui.button(t(lang, TextKey::AccountsCancelButton)).clicked();
+                confirm = ui
+                    .add(
+                        egui::Button::new(
+                            RichText::new(t(lang, TextKey::AccountsConfirmRemove))
+                                .color(palette.error.fg),
+                        )
+                        .fill(palette.error.bg)
+                        .stroke(egui::Stroke::new(1.0, palette.error.border)),
+                    )
+                    .clicked();
+            });
+        });
+    let dismiss = cancel || dialog.should_close();
+    if confirm && !dismiss && snapshot.connected && snapshot.removal != RemovalState::Pending {
+        bridge.send(DaemonCommand::RemoveAccount {
+            account_id: account.account_id.clone(),
+            revoke_remote: state.revoke_remote,
+            delete_local_state: state.purge_local,
+        });
+    }
+    if confirm || dismiss {
+        state.confirming_remove_id = None;
+        state.purge_local = false;
+        ctx.request_repaint();
     }
 }
 
@@ -403,6 +466,90 @@ pub(crate) fn render_login_form(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disconnect_requires_a_separate_modal_confirmation() {
+        let ctx = egui::Context::default();
+        let palette = crate::theme::apply_theme(&ctx, crate::theme::ResolvedTheme::Dark);
+        let lang = Language::PtBr;
+        let mut state = AccountsViewState::new();
+        let (bridge, mut commands) = DbusBridge::test_channel();
+        let snapshot = DaemonSnapshot {
+            connected: true,
+            accounts: vec![AccountSummary {
+                account_id: "test-id".into(),
+                email: "test@example.org".into(),
+                display_name: "Test".into(),
+                auth_mode: "byoc".into(),
+                auth_state: "authenticated".into(),
+                testing_mode_hint: false,
+                last_auth_error: String::new(),
+                state_dir: String::new(),
+                cache_dir: String::new(),
+                mount_dir: String::new(),
+            }],
+            ..Default::default()
+        };
+        let mut frame = |events| {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(520.0, 420.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| render_accounts_view(ui, palette, lang, &snapshot, &bridge, &mut state),
+            );
+            out.textures_delta.clear();
+            out
+        };
+        let mut click = |key| {
+            frame(vec![]);
+            let output = frame(vec![]);
+            let pos = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == t(lang, key) => {
+                        Some(text.pos + text.galley.size() * 0.5)
+                    }
+                    _ => None,
+                })
+                .expect("visible button");
+            assert!((0.0..520.0).contains(&pos.x) && (0.0..420.0).contains(&pos.y));
+            for pressed in [true, false] {
+                frame(vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ]);
+            }
+            frame(vec![]);
+        };
+        click(TextKey::AccountsRemoveButton);
+        assert!(
+            ctx.memory(|m| m.top_modal_layer().is_some()),
+            "the first click must open a modal"
+        );
+        assert!(commands.try_recv().is_err());
+        click(TextKey::AccountsCancelButton);
+        assert!(ctx.memory(|m| m.top_modal_layer().is_none()));
+        assert!(commands.try_recv().is_err());
+        click(TextKey::AccountsRemoveButton);
+        click(TextKey::AccountsConfirmRemove);
+        assert!(
+            matches!(commands.try_recv(), Ok(DaemonCommand::RemoveAccount {
+            account_id, revoke_remote: true, delete_local_state: false,
+        }) if account_id == "test-id")
+        );
+        assert!(commands.try_recv().is_err());
+    }
 
     #[test]
     fn paste_targets_only_the_focused_credential() {
