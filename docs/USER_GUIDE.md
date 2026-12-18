@@ -11,8 +11,11 @@ CloneDrive separates background orchestration from the desktop interface:
 - **`clonedrive-gui`** is a lightweight native `egui`/`eframe` desktop app communicating strictly over session D-Bus (`org.clonedrive.*`). Closing `clonedrive-gui` **never** stops syncing, active transfers, or mounted FUSE3 drives.
 - **`clonedrive-cli`** provides complete scriptable automation (`--json`), shell completions (`bash`, `zsh`, `fish`), and offline diagnostics (`doctor`).
 
-### Enabling Automatic Startup on Login
-- **GUI:** Open **Accounts & Settings → Linux Desktop Integration** and toggle **Start background daemon on login**.
+### Automatic startup on login
+
+Fresh profiles enable background startup when the first active folder is linked. Existing profiles keep their saved preference. The installed service uses the systemd user unit or an XDG autostart entry. To check or change the setting, use one of these options.
+
+- **GUI:** Open **Accounts & Settings → Linux Desktop Integration** and toggle **Start CloneDrive in the background when I sign in**.
 - **CLI:**
   ```bash
   clonedrive-cli autostart enable
@@ -54,7 +57,14 @@ CloneDrive supports multiple strictly isolated Google accounts (separate `0700` 
 
 ## 4. Bidirectional Folder Sync & Conflict Safety
 
-Configure one or more local sync roots under **Sync → Add Sync Folder** (or `clonedrive-cli sync roots add`):
+Open **Choose folders** and check the account. The first setup suggests an unused folder such as `~/CloneDrive`. You can change the path. Files already in a folder you choose can be uploaded, so check its contents first. Use separate folders for each account. Nested and duplicate links are rejected.
+
+**Full Mirror** syncs ordinary files in both directions with My Drive by default. Select **Selective** to limit the download to specific subtrees. Native Google Docs, Sheets and Slides remain available through the file browser. Expand **Advanced options** for exclusion rules and custom Drive or folder IDs. Select **Start syncing** once.
+
+The service scans the linked folder on startup and watches for local edits. It checks Drive every 30 seconds by default, relaxing to three minutes after three quiet cycles. Missing network access, system sleep or transient errors can delay a pass. The service retries automatically and reconciles changes made while it was stopped. The GUI can stay closed. Pausing a folder suspends its automatic sync until you resume it. Unlinking stops future sync for that folder.
+
+Safety controls remain available in **Sync**.
+
 - **Mirror or Selective Subtree Sync:** Deselecting a remote folder removes only its local mirror copy — it **never** deletes files from Google Drive (`SYNC-02`).
 - **Exclusion Rules (`.clonedriveignore`):** Standard `.gitignore`-style patterns plus safe defaults excluding editor swap/temp files.
 - **Two-Stage Conflict Defense (`T-T03`):** CloneDrive never silently overwrites concurrent edits. Both pre-flight `headRevisionId` checks and post-upload `revisions.list` lineage checks preserve conflicting versions deterministically and surface guided resolution (**Keep Both**, **Keep Local**, **Keep Remote**) in GUI and CLI.

@@ -180,3 +180,15 @@
 REA inspected the local installer resources statically. The installer SHA-256 matched the Stage 00 reference in [Technical Research](../research/TECHNICAL_RESEARCH.md). The resource inventory distinguishes welcome, sign-in and completion states. No Windows executable was run and no proprietary assets were imported.
 
 Formatting, workspace check, strict Clippy, Cargo Audit and Cargo Deny passed. Cargo Audit reported three allowed maintenance warnings. The complete workspace run passed 139 tests, skipped the opt-in 24-hour soak and failed eight FUSE integration tests at mount time with `fusermount3: mount failed: Operation not permitted`. Mounted-drive behavior still needs verification on a host that permits FUSE.
+
+## Automatic folder sync (2026-12-18, local v1.0.0)
+
+| Scope | Implementation | Verification |
+| :--- | :--- | :--- |
+| `SYNC-01`, `SYNC-04`, `SYNC-05`, `LNX-02` | The daemon owns a watcher and adaptive timer per active folder. Startup, resume and local edits trigger reconciliation. Login startup defaults on for new profiles with an active folder. | `automatic_sync_works_without_gui_or_manual_trigger` runs a real daemon on an isolated session bus against FakeDrive. It covers initial fetch, new files, same-size edits before the poll deadline, remote edits, pause/resume and restart after upload. |
+| `SYNC-06`, `SYNC-09`, `T-D01`, `T-T02` | Excluded paths and skipped symlinks are filtered from the baseline and remote snapshot. The daemon rejects overlapping registrations. A deletion gate is reused until resolved, including for small roots. | The same integration test checks an ignored file, duplicate registration, a symlink replacing a tracked path, exactly one gate for one deletion out of two files, and unlinking. |
+| `LNX-01`, `PERF-08` | The native form suggests an unused location, groups advanced options, and keeps pause/resume and safety decisions. Normal sync needs no manual trigger. | `first_folder_suggestion_skips_existing_data_and_dangling_links` and the existing zero-idle repaint and unchecked confirmation tests cover the setup and safety controls. |
+
+Live Google authorization, sync with a real account and login after a full OS restart still require verification. The integration tests exercise a daemon restart using an in-memory credential store and local HTTP fixtures. No Trello card or GitHub release was changed.
+
+Formatting, locked workspace check, strict Clippy, Cargo Audit and Cargo Deny passed. Audit reported three allowed maintenance warnings. The locked workspace run with two test threads passed 140 tests, failed eight FUSE mount cases with `Operation not permitted` and one OAuth loopback shutdown assertion, and ignored the opt-in 24-hour soak. The isolated serial STRIDE suite then passed all ten tests including loopback. The focused core and desktop run passed 26 tests. The first interactive Wayland sample counted three unsolicited frames. A repeat measured zero unsolicited frames on both backends, with pointer input on Wayland. RPM build IDs matched all three optimized executables, and the DEB and Arch executables matched byte-for-byte. All package checksums passed.

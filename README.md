@@ -14,7 +14,8 @@ Native Linux Google Drive client written in Rust.
 
 1. Create a Google Cloud Desktop OAuth Client ID and Client Secret (see [docs/security/OAUTH_BYOC_GUIDE.md](docs/security/OAUTH_BYOC_GUIDE.md)).
 2. Open `clonedrive-gui` and paste both values on the welcome screen. Select **Continue in browser** to authorize access.
-3. Open **My Drive** to browse your files or **Choose folders** to set up sync. See the [user guide](docs/USER_GUIDE.md) for service recovery and additional accounts.
+3. Open **Choose folders**, review the suggested folder and select **Start syncing** once. Full Mirror copies the binary files in My Drive to this folder and uploads local files. Choose Selective to limit what syncs.
+4. Close the window whenever you like. The background service watches local changes and periodically checks Drive. See the [user guide](docs/USER_GUIDE.md) for login startup, safety prompts and additional accounts.
 
 To sign in from the CLI instead, run
 
