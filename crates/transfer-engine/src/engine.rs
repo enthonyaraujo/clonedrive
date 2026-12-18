@@ -4,6 +4,7 @@ use crate::error::{TransferError, is_enospc};
 use crate::network::NetworkMonitor;
 use crate::pipeline::{Pipeline, Pressure};
 use crate::queue::{UPLOAD_CHUNK_ALIGNMENT_BYTES, align_chunk_size};
+use crate::rate::{Capacity, RateWindow};
 use crate::staging::{AtomicStagingWriter, LocalVersion, local_version};
 use clonedrive_core::{AccountId, JobId};
 use clonedrive_drive_api::{
@@ -72,6 +73,8 @@ pub struct AccountTransferContext {
 pub struct TransferEngine {
     global_semaphore: Arc<Semaphore>,
     pressure: Pressure,
+    capacity: Mutex<HashMap<AccountId, Capacity>>,
+    global_concurrency: usize,
     per_account_concurrency: usize,
     upload_limiter: Arc<BandwidthLimiter>,
     download_limiter: Arc<BandwidthLimiter>,
@@ -90,6 +93,8 @@ impl TransferEngine {
         Self {
             global_semaphore: Arc::new(Semaphore::new(config.global_concurrency.max(1))),
             pressure: Pressure::default(),
+            capacity: Mutex::default(),
+            global_concurrency: config.global_concurrency.max(1),
             per_account_concurrency: config.per_account_concurrency.max(1),
             upload_limiter: Arc::new(BandwidthLimiter::new(config.upload_limit_kib_s)),
             download_limiter: Arc::new(BandwidthLimiter::new(config.download_limit_kib_s)),
@@ -106,6 +111,42 @@ impl TransferEngine {
         Arc::new(Semaphore::new(self.per_account_concurrency))
     }
 
+    fn remaining_slots(&self, ctx: &AccountTransferContext, active: usize) -> usize {
+        let used = self
+            .per_account_concurrency
+            .saturating_sub(ctx.account_semaphore.available_permits());
+        let limit = self
+            .capacity
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&ctx.account_id).map(|c| c.limit(Instant::now())))
+            .unwrap_or(8);
+        limit
+            .min(self.per_account_concurrency)
+            .saturating_sub(active.max(used))
+    }
+
+    fn observe_download(&self, ctx: &AccountTransferContext, bytes: u64) {
+        if self.download_limit_kib_s() > 0 || ctx.pacer.rate_limit_streak() > 0 {
+            return;
+        }
+        let used = self
+            .per_account_concurrency
+            .saturating_sub(ctx.account_semaphore.available_permits());
+        if let Ok(mut accounts) = self.capacity.lock() {
+            let now = Instant::now();
+            accounts
+                .entry(ctx.account_id)
+                .or_insert_with(|| Capacity::new(now))
+                .observe(
+                    now,
+                    bytes,
+                    used,
+                    self.global_concurrency.min(self.per_account_concurrency),
+                );
+        }
+    }
+
     /// Limit the number of jobs claimed ahead of execution. If every slot is
     /// busy elsewhere, leave one waiter to ensure the queue wakes up.
     pub fn download_slots(&self, ctx: &AccountTransferContext, active: usize) -> usize {
@@ -115,7 +156,7 @@ impl TransferEngine {
         ctx.account_semaphore
             .available_permits()
             .min(self.global_semaphore.available_permits())
-            .min(self.per_account_concurrency.min(8).saturating_sub(active))
+            .min(self.remaining_slots(ctx, active))
             .max(usize::from(active == 0))
     }
 
@@ -383,8 +424,7 @@ impl TransferEngine {
         let mut session_uri = job.resumable_session_uri.clone();
         let mut offset = job.transferred_bytes.min(total_bytes);
         let mut attempt: u32 = job.attempt_count;
-        let mut last_tick = Instant::now();
-        let mut bytes_since_tick: u64 = 0;
+        let mut rate = RateWindow::new(Instant::now());
 
         self.emit_progress(
             ctx.account_id,
@@ -496,11 +536,10 @@ impl TransferEngine {
                     ctx.pacer.record_success();
                     attempt = 0;
                     offset = next_offset;
-                    bytes_since_tick = bytes_since_tick.saturating_add(chunk_len);
                     if let Ok(db) = ctx.state_db.lock() {
                         let _ = db.update_transfer_progress(job.job_id, offset, total_bytes, None);
                     }
-                    let speed = compute_speed(&mut last_tick, &mut bytes_since_tick);
+                    let speed = rate.sample(Instant::now(), chunk_len);
                     self.emit_progress(
                         ctx.account_id,
                         job,
@@ -526,7 +565,7 @@ impl TransferEngine {
                             None,
                         );
                     }
-                    let speed = compute_speed(&mut last_tick, &mut bytes_since_tick);
+                    let speed = rate.sample(Instant::now(), chunk_len);
                     self.emit_progress(
                         ctx.account_id,
                         job,
@@ -782,6 +821,7 @@ impl TransferEngine {
         let mut total_bytes = job.total_bytes;
         let mut attempt: u32 = job.attempt_count;
         let mut last_tick = Instant::now();
+        let mut rate = RateWindow::new(last_tick);
         let mut bytes_since_tick: u64 = 0;
 
         self.emit_progress(
@@ -995,7 +1035,10 @@ impl TransferEngine {
                                     None,
                                 );
                             }
-                            let speed = compute_speed(&mut last_tick, &mut bytes_since_tick);
+                            last_tick = Instant::now();
+                            self.observe_download(ctx, bytes_since_tick);
+                            let speed =
+                                rate.sample(last_tick, std::mem::take(&mut bytes_since_tick));
                             self.emit_progress(
                                 ctx.account_id,
                                 job,
@@ -1135,6 +1178,7 @@ impl TransferEngine {
                     &self.global_semaphore,
                     &self.pressure,
                     self.download_limit_kib_s() > 0,
+                    self.remaining_slots(ctx, 0),
                 )
                 .await?
         {
@@ -1272,17 +1316,6 @@ async fn sleep_cancellable(
         () = cancel.cancelled() => Err(TransferError::Cancelled),
         () = tokio::time::sleep(delay) => Ok(()),
     }
-}
-
-fn compute_speed(last_tick: &mut Instant, bytes_since_tick: &mut u64) -> u64 {
-    let elapsed = last_tick.elapsed().as_secs_f64();
-    if elapsed <= 0.001 {
-        return 0;
-    }
-    let speed = (*bytes_since_tick as f64 / elapsed) as u64;
-    *last_tick = Instant::now();
-    *bytes_since_tick = 0;
-    speed
 }
 
 fn map_io_err(path: &Path, source: std::io::Error) -> TransferError {

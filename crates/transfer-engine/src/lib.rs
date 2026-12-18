@@ -9,6 +9,7 @@ pub mod error;
 pub mod network;
 mod pipeline;
 pub mod queue;
+mod rate;
 pub mod staging;
 
 pub use bandwidth::BandwidthLimiter;

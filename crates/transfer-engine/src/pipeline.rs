@@ -87,6 +87,7 @@ impl Pipeline {
         global: &Arc<Semaphore>,
         pressure: &Pressure,
         limited: bool,
+        spare: usize,
     ) -> Result<Option<Vec<u8>>, DriveApiError> {
         if limited || ctx.pacer.rate_limit_streak() > 0 || pressure.busy() {
             self.target = 0;
@@ -96,6 +97,7 @@ impl Pipeline {
             let wanted = self.target.min(
                 self.reads.len() + usize::try_from(remaining / self.block).unwrap_or(MAX_STREAMS),
             );
+            let wanted = wanted.min(1 + self.extra.len() + spare);
             while self.extra.len() + 1 < wanted {
                 let (Ok(g), Ok(a)) = (
                     global.clone().try_acquire_owned(),
