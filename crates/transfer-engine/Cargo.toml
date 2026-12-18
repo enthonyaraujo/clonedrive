@@ -7,6 +7,9 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 
+[features]
+test-support = []
+
 [lints]
 workspace = true
 
@@ -29,5 +32,6 @@ uuid.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+clonedrive-transfer-engine = { workspace = true, features = ["test-support"] }
 clonedrive-fake-drive.workspace = true
 tempfile.workspace = true

@@ -1216,6 +1216,7 @@ dependencies = [
  "clonedrive-drive-api",
  "clonedrive-fake-drive",
  "clonedrive-storage",
+ "clonedrive-transfer-engine",
  "futures-core",
  "libc",
  "md-5",

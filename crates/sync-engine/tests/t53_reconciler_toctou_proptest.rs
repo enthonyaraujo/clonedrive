@@ -980,7 +980,8 @@ async fn ts14_and_ts07_concurrent_sync_roots_and_restart_idempotence() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mirror_downloads_overlap_within_account_limit_and_converge() {
-    for concurrency in [1, 3] {
+    // A shared CI host can be under pressure even when the test process is idle.
+    for (concurrency, busy, expected_peak) in [(1, false, 1), (3, false, 3), (3, true, 1)] {
         let server = FakeDriveServer::start().await;
         server.with_state(|st| {
             st.faults.download_delay_ms = Some(100);
@@ -1005,7 +1006,8 @@ async fn mirror_downloads_overlap_within_account_limit_and_converge() {
                 ..Default::default()
             },
             net,
-        );
+        )
+        .with_test_pressure(busy);
         let ctx = build_transfer_ctx(&server, &tmp, "sync.sqlite3", &engine);
         let root = SyncRootRecord {
             root_id: "parallel".into(),
@@ -1030,7 +1032,7 @@ async fn mirror_downloads_overlap_within_account_limit_and_converge() {
             .await
             .unwrap();
         eprintln!(
-            "mirror concurrency={concurrency} elapsed={:?}",
+            "mirror concurrency={concurrency} busy={busy} elapsed={:?}",
             start.elapsed()
         );
         assert_eq!(report.downloaded, 6);
@@ -1044,7 +1046,7 @@ async fn mirror_downloads_overlap_within_account_limit_and_converge() {
             }
             peak = peak.max(active.len());
         }
-        assert_eq!(peak, concurrency);
+        assert_eq!(peak, expected_peak);
         assert!(active.is_empty());
         for i in 0..6 {
             assert_eq!(

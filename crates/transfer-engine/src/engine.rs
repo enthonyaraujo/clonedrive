@@ -106,6 +106,14 @@ impl TransferEngine {
         }
     }
 
+    /// Give an integration test deterministic PSI input without changing other engines.
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn with_test_pressure(mut self, busy: bool) -> Self {
+        self.pressure.fixed = Some(busy);
+        self
+    }
+
     /// Creates an isolated per-account concurrency semaphore sized to `per_account_concurrency`.
     pub fn new_account_semaphore(&self) -> Arc<Semaphore> {
         Arc::new(Semaphore::new(self.per_account_concurrency))

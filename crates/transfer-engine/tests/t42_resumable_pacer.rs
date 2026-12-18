@@ -837,7 +837,8 @@ async fn parallel_ranges_verify_order_recover_drops_and_reject_bad_digests() {
     });
     let tmp = TempDir::new().expect("tempdir");
     let (net, _ctrl) = NetworkMonitor::manual(NetworkState::Online);
-    let engine = TransferEngine::new(TransferEngineConfig::default(), net);
+    let engine =
+        TransferEngine::new(TransferEngineConfig::default(), net).with_test_pressure(false);
     let ctx = build_context(&server, &tmp, &engine, false);
     let dest = tmp.path().join("file.bin");
     for mode in ["ok", "drop", "corrupt"] {
@@ -980,7 +981,8 @@ async fn cancel_read_ahead_releases_slots_and_resume_only_consumes_verified_pref
             ..Default::default()
         },
         net,
-    );
+    )
+    .with_test_pressure(false);
     let ctx = build_context(&server, &tmp, &engine, false);
     let mut job = clonedrive_transfer_engine::new_download_job(
         "large",

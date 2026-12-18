@@ -13,12 +13,20 @@ const MAX_STREAMS: usize = 8;
 type Read = AbortOnDropHandle<Result<(Option<Vec<u8>>, Duration), DriveApiError>>;
 
 #[derive(Debug, Default)]
-pub(crate) struct Pressure(Mutex<Option<(Instant, bool)>>);
+pub(crate) struct Pressure {
+    cache: Mutex<Option<(Instant, bool)>>,
+    #[cfg(feature = "test-support")]
+    pub(crate) fixed: Option<bool>,
+}
 
 impl Pressure {
     // PSI measures time stalled on a resource. Sample only on demand, never at idle.
     pub(crate) fn busy(&self) -> bool {
-        let Ok(mut cache) = self.0.lock() else {
+        #[cfg(feature = "test-support")]
+        if let Some(busy) = self.fixed {
+            return busy;
+        }
+        let Ok(mut cache) = self.cache.lock() else {
             return true;
         };
         if let Some((at, value)) = *cache
