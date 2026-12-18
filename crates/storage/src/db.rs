@@ -433,7 +433,7 @@ mod tests {
         let db_path = temp.path().join("state").join("state.sqlite");
 
         let db = AccountStateDb::open(&db_path).expect("open first time");
-        assert_eq!(db.schema_version(), 5);
+        assert_eq!(db.schema_version(), 6);
 
         let journal_mode: String = db
             .connection()
@@ -485,7 +485,7 @@ mod tests {
         drop(db);
 
         let reopened = AccountStateDb::open(&db_path).expect("reopen idempotently");
-        assert_eq!(reopened.schema_version(), 5);
+        assert_eq!(reopened.schema_version(), 6);
 
         let mode = fs::metadata(&db_path)
             .expect("metadata")
@@ -493,6 +493,51 @@ mod tests {
             .mode()
             & 0o777;
         assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn upgrade_preserves_progress_and_user_decisions() {
+        let temp = TempDir::new().unwrap();
+        let path = temp.path().join("old.sqlite");
+        let mut conn = Connection::open(&path).unwrap();
+        apply_migrations(&mut conn, &ACCOUNT_STATE_MIGRATIONS[..5]).unwrap();
+        conn.execute_batch("
+            INSERT INTO sync_roots(root_id, remote_folder_id, local_path, mode)
+                VALUES ('r', 'root', '/mirror', 'mirror');
+            INSERT INTO transfer_jobs(job_id, direction, file_id, local_path, chunk_size, priority,
+                state, total_bytes, transferred_bytes, resumable_session_uri, expected_sha256, remote_name)
+            VALUES ('11111111-1111-4111-8111-111111111111','upload','','/mirror/a',262144,20,
+                'active',500000,262144,'test-session','abc','a'),
+                ('22222222-2222-4222-8222-222222222222','download','f','/dest',262144,30,
+                'paused',900,451,NULL,NULL,'dest'),
+                ('33333333-3333-4333-8333-333333333333','download','g','/other',262144,30,
+                'cancelled',100,5,NULL,NULL,'other');
+        ").unwrap();
+        drop(conn);
+        let mut db = AccountStateDb::open(&path).unwrap();
+        assert_eq!(db.recover_interrupted_transfer_jobs().unwrap(), 1);
+        assert!(db.claim_next_queued_job(i64::MAX).unwrap().is_none());
+        let jobs = db.list_transfer_jobs(None).unwrap();
+        assert_eq!(jobs.len(), 3);
+        assert_eq!(jobs[0].state, crate::TransferJobState::Paused);
+        assert_eq!(jobs[0].transferred_bytes, 451);
+        assert_eq!(jobs[1].state, crate::TransferJobState::Cancelled);
+        assert_eq!(jobs[2].state, crate::TransferJobState::Queued);
+        assert_eq!(jobs[2].transferred_bytes, 262_144);
+        assert_eq!(
+            jobs[2].resumable_session_uri.as_deref(),
+            Some("test-session")
+        );
+        assert!(
+            db.check_transfer_version(jobs[2].job_id, "source-v1")
+                .unwrap()
+        );
+        drop(db);
+        let db = AccountStateDb::open(&path).unwrap();
+        assert!(
+            !db.check_transfer_version(jobs[2].job_id, "source-v2")
+                .unwrap()
+        );
     }
 
     #[test]

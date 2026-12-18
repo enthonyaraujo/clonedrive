@@ -308,6 +308,23 @@ pub const ACCOUNT_STATE_MIGRATIONS: &[Migration] = &[
             ON remote_nodes(drive_id, parent_id, trashed, name COLLATE NOCASE, file_id);
     ",
     },
+    Migration {
+        version: 6,
+        name: "transfer_restart_guards",
+        sql: r"
+        ALTER TABLE transfer_jobs ADD COLUMN sync_owned INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE transfer_jobs ADD COLUMN local_version TEXT;
+        -- Older mirror jobs used the same queue as interactive transfers.
+        UPDATE transfer_jobs SET sync_owned = 1
+            WHERE direction = 'upload' AND priority = 20 AND expected_sha256 IS NOT NULL
+            AND state IN ('queued', 'active', 'paused')
+            AND substr(local_path, -length(remote_name)-1) = '/' || remote_name
+            AND EXISTS (SELECT 1 FROM sync_roots AS r
+                WHERE substr(transfer_jobs.local_path, 1, length(r.local_path)+1) = r.local_path || '/');
+        CREATE INDEX idx_sync_upload_path ON transfer_jobs(local_path)
+            WHERE sync_owned = 1 AND state IN ('queued', 'active', 'paused');
+    ",
+    },
 ];
 
 /// Applies all unapplied migrations idempotently inside atomic transactions.

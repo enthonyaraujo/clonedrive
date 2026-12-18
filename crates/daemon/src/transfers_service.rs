@@ -732,8 +732,11 @@ fn spawn_transfer_scheduler(
         let in_flight: Arc<Mutex<HashMap<JobId, AccountId>>> = Arc::default();
         let (done_tx, mut done_rx) = mpsc::unbounded_channel::<AccountId>();
 
+        let engine = orchestrator.transfer_engine();
         loop {
             let account_id = tokio::select! {
+                biased;
+                () = engine.shutting_down() => break,
                 Some(id) = wake_rx.recv() => id,
                 Some(id) = done_rx.recv() => id,
                 else => break,
@@ -742,7 +745,6 @@ fn spawn_transfer_scheduler(
             let Some(rt) = orchestrator.runtime_for(account_id).await else {
                 continue;
             };
-            let engine = orchestrator.transfer_engine();
             if !engine.network_is_online() {
                 continue;
             }

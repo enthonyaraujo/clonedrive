@@ -186,14 +186,7 @@ pub async fn upload_with_two_stage_conflict_defense(
                 created_at: unix_now_secs(),
                 updated_at: unix_now_secs(),
             };
-            {
-                let mut db = ctx
-                    .state_db
-                    .lock()
-                    .map_err(|_| SyncError::InvalidConfig("state DB lock poisoned".into()))?;
-                db.insert_transfer_job(&dl_job)?;
-            }
-            engine.execute_job(ctx, dl_job).await?;
+            engine.download_now(ctx, dl_job).await?;
 
             let conflict_id = Uuid::new_v4().to_string();
             let remote_digest =
@@ -266,13 +259,12 @@ pub async fn upload_with_two_stage_conflict_defense(
         created_at: unix_now_secs(),
         updated_at: unix_now_secs(),
     };
-    {
-        let mut db = ctx
-            .state_db
-            .lock()
-            .map_err(|_| SyncError::InvalidConfig("state DB lock poisoned".into()))?;
-        db.insert_transfer_job(&upload_job)?;
-    }
+    let upload_job = ctx
+        .state_db
+        .lock()
+        .map_err(|_| SyncError::InvalidConfig("state DB lock poisoned".into()))?
+        .claim_sync_upload(upload_job)?
+        .ok_or(clonedrive_transfer_engine::TransferError::Cancelled)?;
 
     let uploaded_file = match engine.execute_job(ctx, upload_job).await {
         Ok(Some(file)) => file,
@@ -299,7 +291,7 @@ pub async fn upload_with_two_stage_conflict_defense(
                     .and_then(|n| n.to_str())
                     .unwrap_or("conflict-upload")
                     .to_owned();
-                let copy_job = TransferJobRecord {
+                let mut copy_job = TransferJobRecord {
                     job_id: JobId::new(),
                     direction: TransferDirection::Upload,
                     file_id: String::new(),
@@ -328,6 +320,7 @@ pub async fn upload_with_two_stage_conflict_defense(
                         .state_db
                         .lock()
                         .map_err(|_| SyncError::InvalidConfig("state DB lock poisoned".into()))?;
+                    copy_job.state = TransferJobState::Active;
                     db.insert_transfer_job(&copy_job)?;
                 }
                 if let Ok(Some(conflict_file)) = engine.execute_job(ctx, copy_job).await {

@@ -290,7 +290,15 @@ where
             tray.shutdown().await;
         }
         let _ = tokio::task::spawn_blocking(move || fuse_shutdown_handle.unmount_all()).await;
-        orchestrator_shutdown.transfer_engine().shutdown();
+        let engine = orchestrator_shutdown.transfer_engine();
+        if tokio::time::timeout(std::time::Duration::from_secs(3), engine.wait_for_idle())
+            .await
+            .is_err()
+        {
+            tracing::warn!(
+                "transfer shutdown deadline reached, unfinished jobs will recover at startup"
+            );
+        }
         progress_task.abort();
         let _ = progress_task.await;
         let _ = connection.close().await;

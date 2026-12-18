@@ -231,6 +231,22 @@ impl TransferEngine {
         self.shutdown.cancel();
     }
 
+    /// Stops the scheduler from reclaiming interrupted jobs while workers drain.
+    pub async fn shutting_down(&self) {
+        self.shutdown.cancelled().await;
+    }
+
+    /// Called only during shutdown, under the daemon's stop deadline.
+    pub async fn wait_for_idle(&self) {
+        while self
+            .active_cancels
+            .lock()
+            .is_ok_and(|jobs| !jobs.is_empty())
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
     /// Executes a single persistent transfer job (upload or download), acquiring both global and
     /// per-account concurrency permits (`XFER-01`) and respecting cancellation & offline state.
     pub async fn execute_job(
@@ -299,7 +315,7 @@ impl TransferEngine {
         let _global_permit = tokio::select! {
             () = cancel.cancelled() => {
                 self.remove_cancel_token(job.job_id);
-                Self::mark_cancelled_unless_paused(ctx, &job, job.attempt_count);
+                self.mark_interrupted(ctx, &job, job.attempt_count);
                 return Err(TransferError::Cancelled);
             }
             p = self.global_semaphore.clone().acquire_owned() => {
@@ -309,7 +325,7 @@ impl TransferEngine {
         let _acct_permit = tokio::select! {
             () = cancel.cancelled() => {
                 self.remove_cancel_token(job.job_id);
-                Self::mark_cancelled_unless_paused(ctx, &job, job.attempt_count);
+                self.mark_interrupted(ctx, &job, job.attempt_count);
                 return Err(TransferError::Cancelled);
             }
             p = ctx.account_semaphore.clone().acquire_owned() => {
@@ -317,19 +333,36 @@ impl TransferEngine {
             }
         };
 
-        let result = match job.direction {
-            TransferDirection::Upload => self
-                .execute_resumable_upload(ctx, &job, &cancel)
-                .await
-                .map(|file| (Some(file), None)),
-            TransferDirection::Download | TransferDirection::Export => self
-                .execute_resumable_download(ctx, &job, &cancel, original)
-                .await
-                .map(|digest| (None, Some(digest))),
-        };
+        let result = async {
+            let version = local_version(Path::new(&job.local_path))?;
+            let identity = version
+                .as_ref()
+                .map_or_else(|| "absent".to_owned(), LocalVersion::identity);
+            if !ctx
+                .state_db
+                .lock()
+                .map_err(|_| TransferError::InvalidConfig("state DB lock poisoned".into()))?
+                .check_transfer_version(job.job_id, &identity)?
+            {
+                return Err(TransferError::InvalidConfig(
+                    "local file changed since the transfer started".into(),
+                ));
+            }
+            match job.direction {
+                TransferDirection::Upload => self
+                    .execute_resumable_upload(ctx, &job, &cancel)
+                    .await
+                    .map(|file| (Some(file), None)),
+                TransferDirection::Download | TransferDirection::Export => self
+                    .execute_resumable_download(ctx, &job, &cancel, original.or(Some(&version)))
+                    .await
+                    .map(|digest| (None, Some(digest))),
+            }
+        }
+        .await;
 
         if matches!(result, Err(TransferError::Cancelled)) {
-            Self::mark_cancelled_unless_paused(ctx, &job, job.attempt_count);
+            self.mark_interrupted(ctx, &job, job.attempt_count);
         }
 
         if let Err(ref error) = result
@@ -422,6 +455,7 @@ impl TransferEngine {
             .unwrap_or_else(|| "application/octet-stream".to_owned());
 
         let mut session_uri = job.resumable_session_uri.clone();
+        let mut probe_pending = session_uri.is_some();
         let mut offset = job.transferred_bytes.min(total_bytes);
         let mut attempt: u32 = job.attempt_count;
         let mut rate = RateWindow::new(Instant::now());
@@ -439,7 +473,9 @@ impl TransferEngine {
 
         loop {
             if cancel.is_cancelled() {
-                Self::mark_cancelled_unless_paused(ctx, job, attempt);
+                if self.shutdown.is_cancelled() {
+                    return Err(TransferError::Cancelled);
+                }
                 self.emit_progress(
                     ctx.account_id,
                     job,
@@ -511,6 +547,77 @@ impl TransferEngine {
                     }
                 }
             };
+
+            // The server may have accepted a chunk just before shutdown or transport loss.
+            if probe_pending {
+                ctx.pacer.wait_turn().await;
+                match ctx.drive.probe_resumable_upload(&uri, total_bytes).await {
+                    Ok(ResumableProbeOutcome::ResumeFrom { next_offset }) => {
+                        if next_offset > total_bytes {
+                            return Err(TransferError::InvalidConfig(
+                                "invalid upload resume offset".into(),
+                            ));
+                        }
+                        probe_pending = false;
+                        offset = next_offset;
+                        if let Ok(db) = ctx.state_db.lock() {
+                            let _ =
+                                db.update_transfer_progress(job.job_id, offset, total_bytes, None);
+                        }
+                    }
+                    Ok(ResumableProbeOutcome::AlreadyCompleted(file)) => {
+                        if let Ok(mut db) = ctx.state_db.lock() {
+                            let _ = db.update_transfer_file_id(job.job_id, &file.id);
+                            let _ = db.update_transfer_progress(
+                                job.job_id,
+                                total_bytes,
+                                total_bytes,
+                                None,
+                            );
+                            let _ = db.mark_transfer_state(
+                                job.job_id,
+                                TransferJobState::Completed,
+                                None,
+                                attempt,
+                                None,
+                            );
+                        }
+                        self.emit_progress(
+                            ctx.account_id,
+                            job,
+                            &remote_name,
+                            TransferJobState::Completed,
+                            total_bytes,
+                            total_bytes,
+                            0,
+                            "",
+                        );
+                        return Ok(*file);
+                    }
+                    Ok(ResumableProbeOutcome::SessionExpired { .. }) => {
+                        probe_pending = false;
+                        session_uri = None;
+                        offset = 0;
+                        if let Ok(db) = ctx.state_db.lock() {
+                            let _ = db.clear_resumable_session_uri(job.job_id);
+                        }
+                    }
+                    Err(err) => {
+                        self.handle_upload_api_error(
+                            ctx,
+                            job,
+                            &remote_name,
+                            offset,
+                            total_bytes,
+                            &err,
+                            &mut attempt,
+                            cancel,
+                        )
+                        .await?;
+                    }
+                }
+                continue;
+            }
 
             // Step 2: Read exactly one chunk from disk (`O(chunk_size)` constant RAM!)
             let chunk = if total_bytes == 0 {
@@ -607,58 +714,7 @@ impl TransferEngine {
                     attempt += 1;
                     sleep_cancellable(delay, cancel).await?;
 
-                    match ctx.drive.probe_resumable_upload(&uri, total_bytes).await {
-                        Ok(ResumableProbeOutcome::ResumeFrom { next_offset }) => {
-                            offset = next_offset;
-                            if let Ok(db) = ctx.state_db.lock() {
-                                let _ = db.update_transfer_progress(
-                                    job.job_id,
-                                    offset,
-                                    total_bytes,
-                                    None,
-                                );
-                            }
-                        }
-                        Ok(ResumableProbeOutcome::AlreadyCompleted(file)) => {
-                            if let Ok(mut db) = ctx.state_db.lock() {
-                                let _ = db.update_transfer_file_id(job.job_id, &file.id);
-                                let _ = db.update_transfer_progress(
-                                    job.job_id,
-                                    total_bytes,
-                                    total_bytes,
-                                    None,
-                                );
-                                let _ = db.mark_transfer_state(
-                                    job.job_id,
-                                    TransferJobState::Completed,
-                                    None,
-                                    attempt,
-                                    None,
-                                );
-                            }
-                            self.emit_progress(
-                                ctx.account_id,
-                                job,
-                                &remote_name,
-                                TransferJobState::Completed,
-                                total_bytes,
-                                total_bytes,
-                                0,
-                                "",
-                            );
-                            return Ok(*file);
-                        }
-                        Ok(ResumableProbeOutcome::SessionExpired { .. }) => {
-                            session_uri = None;
-                            offset = 0;
-                            if let Ok(db) = ctx.state_db.lock() {
-                                let _ = db.clear_resumable_session_uri(job.job_id);
-                            }
-                        }
-                        Err(_) => {
-                            // Next iteration will retry or probe again after backoff.
-                        }
-                    }
+                    probe_pending = true;
                 }
                 Err(err) => {
                     self.handle_upload_api_error(
@@ -837,11 +893,14 @@ impl TransferEngine {
 
         'download: loop {
             if cancel.is_cancelled() {
-                let _ = writer.flush_partial();
+                writer.flush_partial()?;
                 if let Ok(mut db) = ctx.state_db.lock() {
-                    let _ = writer.abort(&mut db, true);
+                    db.update_transfer_progress(job.job_id, offset, total_bytes, None)?;
+                    writer.abort(&mut db, true)?;
                 }
-                Self::mark_cancelled_unless_paused(ctx, job, attempt);
+                if self.shutdown.is_cancelled() {
+                    return Err(TransferError::Cancelled);
+                }
                 self.emit_progress(
                     ctx.account_id,
                     job,
@@ -1215,7 +1274,8 @@ impl TransferEngine {
         }
     }
 
-    fn mark_cancelled_unless_paused(
+    fn mark_interrupted(
+        &self,
         ctx: &AccountTransferContext,
         job: &TransferJobRecord,
         attempt: u32,
@@ -1228,13 +1288,12 @@ impl TransferEngine {
                 || (current.state == TransferJobState::Queued
                     && job.state == TransferJobState::Queued))
         {
-            let _ = db.mark_transfer_state(
-                job_id,
-                TransferJobState::Cancelled,
-                Some("cancelled"),
-                attempt,
-                None,
-            );
+            let (state, reason) = if self.shutdown.is_cancelled() {
+                (TransferJobState::Queued, None)
+            } else {
+                (TransferJobState::Cancelled, Some("cancelled"))
+            };
+            let _ = db.mark_transfer_state(job_id, state, reason, attempt, None);
         }
     }
 

@@ -145,6 +145,83 @@ const SELECT_JOB_COLS: &str = r"
 impl AccountStateDb {
     /// Persists a newly enqueued transfer job under `PRAGMA synchronous = FULL` (`XFER-04`).
     pub fn insert_transfer_job(&mut self, job: &TransferJobRecord) -> Result<(), StorageError> {
+        self.insert_owned_job(job, false)
+    }
+
+    /// Called under the account mutex after the reconciler checked the remote revision.
+    /// Only the reconciler may resume these uploads and commit their sync baseline.
+    pub fn claim_sync_upload(
+        &mut self,
+        mut job: TransferJobRecord,
+    ) -> Result<Option<TransferJobRecord>, StorageError> {
+        let sql = format!(
+            "SELECT {SELECT_JOB_COLS} FROM transfer_jobs
+            WHERE sync_owned = 1 AND state IN ('queued', 'active', 'paused')
+            AND local_path = ?1 LIMIT 1"
+        );
+        let previous = self
+            .connection()
+            .query_row(&sql, [&job.local_path], map_raw_job)
+            .optional()?;
+        if let Some(raw) = previous {
+            let mut saved = parse_raw_job(raw)?;
+            if saved.state != TransferJobState::Queued {
+                return Ok(None);
+            }
+            if saved.file_id == job.file_id
+                && saved.remote_name == job.remote_name
+                && saved.remote_parent_id == job.remote_parent_id
+                && saved.total_bytes == job.total_bytes
+                && saved.expected_sha256.is_some()
+                && saved.expected_sha256 == job.expected_sha256
+            {
+                saved.state = TransferJobState::Active;
+                self.mark_transfer_state(
+                    saved.job_id,
+                    saved.state,
+                    None,
+                    saved.attempt_count,
+                    None,
+                )?;
+                return Ok(Some(saved));
+            }
+            self.mark_transfer_state(
+                saved.job_id,
+                TransferJobState::Cancelled,
+                Some("superseded by a new sync version"),
+                saved.attempt_count,
+                None,
+            )?;
+        }
+        job.state = TransferJobState::Active;
+        self.insert_owned_job(&job, true)?;
+        Ok(Some(job))
+    }
+
+    /// Bind the job to the observed local file, including a missing destination.
+    /// A different identity on restart requires a new reconciliation or user action.
+    pub fn check_transfer_version(
+        &self,
+        job_id: JobId,
+        version: &str,
+    ) -> Result<bool, StorageError> {
+        let id = job_id.to_string();
+        self.connection().execute(
+            "UPDATE transfer_jobs SET local_version = ?1 WHERE job_id = ?2 AND local_version IS NULL",
+            rusqlite::params![version, id],
+        )?;
+        Ok(self.connection().query_row(
+            "SELECT local_version = ?1 FROM transfer_jobs WHERE job_id = ?2",
+            rusqlite::params![version, id],
+            |row| row.get(0),
+        )?)
+    }
+
+    fn insert_owned_job(
+        &mut self,
+        job: &TransferJobRecord,
+        sync_owned: bool,
+    ) -> Result<(), StorageError> {
         let now = unix_now_secs();
         let created = if job.created_at > 0 {
             job.created_at
@@ -163,12 +240,12 @@ impl AccountStateDb {
                     job_id, direction, file_id, local_path, total_bytes, transferred_bytes,
                     chunk_size, resumable_session_uri, expected_sha256, expected_md5,
                     remote_parent_id, remote_name, mime_type, is_workspace_doc, acknowledge_abuse,
-                    priority, state, attempt_count, next_retry_at, last_error, created_at, updated_at
+                    priority, state, attempt_count, next_retry_at, last_error, created_at, updated_at, sync_owned
                 ) VALUES (
                     ?1, ?2, ?3, ?4, ?5, ?6,
                     ?7, ?8, ?9, ?10,
                     ?11, ?12, ?13, ?14, ?15,
-                    ?16, ?17, ?18, ?19, ?20, ?21, ?22
+                    ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23
                 )
                 ",
                 rusqlite::params![
@@ -194,6 +271,7 @@ impl AccountStateDb {
                     job.last_error,
                     created,
                     updated,
+                    sync_owned,
                 ],
             )?;
             Ok(())
@@ -283,7 +361,7 @@ impl AccountStateDb {
                 r"
                 SELECT {SELECT_JOB_COLS}
                 FROM transfer_jobs
-                WHERE state = 'queued' AND (next_retry_at IS NULL OR next_retry_at <= ?1)
+                WHERE state = 'queued' AND sync_owned = 0 AND (next_retry_at IS NULL OR next_retry_at <= ?1)
                 ORDER BY priority DESC,
                     CASE WHEN created_at <= ?1 - 30 THEN 0
                          WHEN direction = 'download' AND total_bytes BETWEEN 1 AND 1048576 THEN 1

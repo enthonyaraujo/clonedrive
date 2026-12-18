@@ -1024,3 +1024,158 @@ async fn cancel_read_ahead_releases_slots_and_resume_only_consumes_verified_pref
             .is_some_and(|r| r.starts_with("bytes=12345-"))))
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::too_many_lines)]
+async fn service_restart_resumes_partial_download_and_acknowledged_upload() {
+    const BLOCK: u64 = 256 * 1024;
+    let server = FakeDriveServer::start().await;
+    let tmp = TempDir::new().unwrap();
+    let src = tmp.path().join("source.bin");
+    let dest = tmp.path().join("target.bin");
+    let data = (0..4 * BLOCK).map(|i| (i % 251) as u8).collect::<Vec<_>>();
+    let (sha, md5) = hash_bytes(&data);
+    fs::write(&src, &data).unwrap();
+    fs::write(&dest, b"previous version").unwrap();
+    server.with_state(|s| {
+        s.seed_file(
+            "restart",
+            "target.bin",
+            "root",
+            "application/octet-stream",
+            data.clone(),
+            None,
+        )
+    });
+    let (net, _ctrl) = NetworkMonitor::manual(NetworkState::Online);
+    let engine = TransferEngine::new(
+        TransferEngineConfig {
+            upload_limit_kib_s: 256,
+            download_limit_kib_s: 256,
+            ..Default::default()
+        },
+        net,
+    );
+    let ctx = build_context(&server, &tmp, &engine, false);
+    let mut jobs = Vec::new();
+    for (dir, id, path) in [
+        (TransferDirection::Download, "restart", &dest),
+        (TransferDirection::Upload, "", &src),
+    ] {
+        enqueue_job(
+            &ctx,
+            dir,
+            id,
+            path,
+            TransferPriority::Interactive,
+            4 * BLOCK,
+            BLOCK,
+            Some(sha.clone()),
+            Some(md5.clone()),
+            None,
+        );
+        jobs.push(
+            ctx.state_db
+                .lock()
+                .unwrap()
+                .claim_next_queued_job(i64::MAX / 2)
+                .unwrap()
+                .unwrap(),
+        );
+    }
+    let part = clonedrive_transfer_engine::default_part_path(&dest);
+    let stop = async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let sent = ctx
+                    .state_db
+                    .lock()
+                    .unwrap()
+                    .get_transfer_job(jobs[1].job_id)
+                    .unwrap()
+                    .unwrap()
+                    .transferred_bytes;
+                if sent >= BLOCK && part.metadata().is_ok_and(|m| m.len() > 0) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        engine.shutdown();
+    };
+    let (dl, ul, ()) = tokio::join!(
+        engine.execute_job(&ctx, jobs[0].clone()),
+        engine.execute_job(&ctx, jobs[1].clone()),
+        stop
+    );
+    assert!(matches!(dl, Err(TransferError::Cancelled)));
+    assert!(matches!(ul, Err(TransferError::Cancelled)));
+    let prefix = part.metadata().unwrap().len();
+    assert!((1..4 * BLOCK).contains(&prefix));
+    assert_eq!(fs::read(&dest).unwrap(), b"previous version");
+    drop(ctx);
+    drop(engine);
+
+    let (net, _ctrl) = NetworkMonitor::manual(NetworkState::Online);
+    let engine = TransferEngine::new(TransferEngineConfig::default(), net);
+    let ctx = build_context(&server, &tmp, &engine, false);
+    {
+        let mut db = ctx.state_db.lock().unwrap();
+        clonedrive_storage::recover_storage_state_full(
+            &mut db,
+            &tmp.path().join("blobs"),
+            &tmp.path().join("stage"),
+            &ctx.quarantine_dir,
+        )
+        .unwrap();
+        db.recover_interrupted_transfer_jobs().unwrap();
+        let queued = db
+            .list_transfer_jobs(Some(TransferJobState::Queued))
+            .unwrap();
+        assert_eq!(
+            queued.len(),
+            2,
+            "service shutdown must not cancel transfers"
+        );
+        let saved = db.get_transfer_job(jobs[1].job_id).unwrap().unwrap();
+        assert!(saved.resumable_session_uri.is_some());
+        assert!(saved.transferred_bytes >= BLOCK);
+        // Simulate loss of the last SQLite acknowledgement before restart.
+        db.update_transfer_progress(saved.job_id, 0, saved.total_bytes, None)
+            .unwrap();
+    }
+    for _ in 0..2 {
+        let job = ctx
+            .state_db
+            .lock()
+            .unwrap()
+            .claim_next_queued_job(i64::MAX / 2)
+            .unwrap()
+            .unwrap();
+        engine.execute_job(&ctx, job).await.unwrap();
+    }
+    assert_eq!(fs::read(&dest).unwrap(), data);
+    server.with_state(|s| {
+        assert_eq!(
+            s.media_range_requests.last().unwrap().1,
+            Some(format!("bytes={prefix}-"))
+        );
+        assert_eq!(s.upload_sessions.len(), 1);
+        assert!(
+            s.files
+                .values()
+                .any(|f| f.id != "restart" && f.content == data)
+        );
+    });
+    assert_eq!(
+        ctx.state_db
+            .lock()
+            .unwrap()
+            .list_transfer_jobs(Some(TransferJobState::Completed))
+            .unwrap()
+            .len(),
+        2
+    );
+}

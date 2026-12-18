@@ -90,6 +90,7 @@ pub(crate) async fn run(
     }
     // Let an acknowledged upload commit its baseline before releasing the instance lock.
     // Stay below the systemd unit's 15-second stop deadline on stalled connections.
+    supervisor.service.orchestrator.transfer_engine().shutdown();
     drop(workers);
     let drained = tokio::time::timeout(Duration::from_secs(8), async {
         while tasks.join_next().await.is_some() {}

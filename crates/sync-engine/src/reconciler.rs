@@ -969,12 +969,14 @@ impl SyncReconciler {
                         created_at: unix_now_secs(),
                         updated_at: unix_now_secs(),
                     };
-                    {
-                        let mut db = ctx.state_db.lock().map_err(|_| {
-                            SyncError::InvalidConfig("state DB lock poisoned".into())
-                        })?;
-                        db.insert_transfer_job(&job)?;
-                    }
+                    let Some(job) = ctx
+                        .state_db
+                        .lock()
+                        .map_err(|_| SyncError::InvalidConfig("state DB lock poisoned".into()))?
+                        .claim_sync_upload(job)?
+                    else {
+                        continue;
+                    };
                     if let Some(uploaded) = engine.execute_job(ctx, job).await? {
                         persist_synced_state_from_drive_file(
                             ctx,
@@ -1394,12 +1396,14 @@ impl SyncReconciler {
                         created_at: unix_now_secs(),
                         updated_at: unix_now_secs(),
                     };
-                    {
-                        let mut db = ctx.state_db.lock().map_err(|_| {
-                            SyncError::InvalidConfig("state DB lock poisoned".into())
-                        })?;
-                        db.insert_transfer_job(&job)?;
-                    }
+                    let Some(job) = ctx
+                        .state_db
+                        .lock()
+                        .map_err(|_| SyncError::InvalidConfig("state DB lock poisoned".into()))?
+                        .claim_sync_upload(job)?
+                    else {
+                        continue;
+                    };
                     if let Some(recreated) = engine.execute_job(ctx, job).await? {
                         {
                             let mut db = ctx.state_db.lock().map_err(|_| {

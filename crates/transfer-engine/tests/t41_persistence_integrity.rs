@@ -310,3 +310,44 @@ fn queue_prefers_short_downloads_without_starving_older_jobs_or_bypassing_priori
         assert_eq!(db.claim_next_queued_job(100).unwrap().unwrap().file_id, id);
     }
 }
+
+#[test]
+fn mirror_resume_stays_with_reconciler_and_respects_user_pause() {
+    let tmp = TempDir::new().unwrap();
+    let mut db = AccountStateDb::open(&tmp.path().join("state.sqlite")).unwrap();
+    let mut job = new_upload_job(
+        "/mirror/test",
+        Some("root".into()),
+        "test",
+        "text/plain",
+        None,
+        1024,
+        262_144,
+        TransferPriority::MirrorSync,
+    );
+    job.expected_sha256 = Some("a".repeat(64));
+    let saved = db.claim_sync_upload(job.clone()).unwrap().unwrap();
+    db.update_transfer_progress(saved.job_id, 512, 1024, Some("test-session"))
+        .unwrap();
+    assert_eq!(db.recover_interrupted_transfer_jobs().unwrap(), 1);
+    assert!(db.claim_next_queued_job(i64::MAX).unwrap().is_none());
+    job.job_id = clonedrive_core::JobId::new();
+    let resumed = db.claim_sync_upload(job.clone()).unwrap().unwrap();
+    assert_eq!(resumed.job_id, saved.job_id);
+    assert_eq!(resumed.transferred_bytes, 512);
+    assert_eq!(
+        resumed.resumable_session_uri.as_deref(),
+        Some("test-session")
+    );
+    db.pause_all_open_transfers("user").unwrap();
+    assert!(db.claim_sync_upload(job.clone()).unwrap().is_none());
+    db.resume_all_paused_transfers().unwrap();
+    job.expected_sha256 = Some("b".repeat(64));
+    let changed = db.claim_sync_upload(job).unwrap().unwrap();
+    assert_ne!(changed.job_id, saved.job_id);
+    assert!(changed.resumable_session_uri.is_none());
+    assert_eq!(
+        db.get_transfer_job(saved.job_id).unwrap().unwrap().state,
+        TransferJobState::Cancelled
+    );
+}

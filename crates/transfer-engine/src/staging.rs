@@ -26,6 +26,12 @@ pub enum StagingFaultPoint {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct LocalVersion(u64, u64, u64, i64, i64);
 
+impl LocalVersion {
+    pub(crate) fn identity(&self) -> String {
+        format!("{}:{}:{}:{}:{}", self.0, self.1, self.2, self.3, self.4)
+    }
+}
+
 pub(crate) fn local_version(path: &Path) -> Result<Option<LocalVersion>, TransferError> {
     match fs::symlink_metadata(path) {
         Ok(m) if m.is_file() => Ok(Some(LocalVersion(
@@ -36,7 +42,7 @@ pub(crate) fn local_version(path: &Path) -> Result<Option<LocalVersion>, Transfe
             m.ctime_nsec(),
         ))),
         Ok(_) => Err(TransferError::InvalidConfig(
-            "download target is not a regular file".into(),
+            "transfer path is not a regular file".into(),
         )),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(map_io_err(path, e)),
