@@ -1,6 +1,8 @@
 use crate::SyncError;
 use globset::{GlobBuilder, GlobMatcher};
 use std::fs;
+use std::io::Read as _;
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 
 /// Built-in default temporary, editor-swap, staging, and VCS noise patterns ignored automatically
@@ -93,8 +95,18 @@ impl ExcludeFilter {
             all.push(pat.as_ref().to_owned());
         }
         let ignore_file = sync_root.join(".clonedriveignore");
-        if ignore_file.is_file() {
-            let content = fs::read_to_string(&ignore_file)
+        let regular = match fs::symlink_metadata(&ignore_file) {
+            Ok(meta) => meta.is_file(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(e) => return Err(SyncError::io(&ignore_file, e)),
+        };
+        if regular {
+            let mut content = String::new();
+            fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(&ignore_file)
+                .and_then(|mut file| file.read_to_string(&mut content))
                 .map_err(|source| SyncError::io(&ignore_file, source))?;
             for line in content.lines() {
                 all.push(line.to_owned());

@@ -38,7 +38,7 @@ impl Default for MassDeletionPolicy {
 
 impl MassDeletionPolicy {
     /// Returns `true` when `delete_count` exceeds `> max_deletions_per_batch` OR `> max_deletion_percent`%
-    /// of `total_tracked` (for non-trivial roots with `>= 5` tracked items or `delete_count > max_deletions`).
+    /// of `total_tracked`, including small roots.
     pub const fn is_triggered(self, delete_count: usize, total_tracked: usize) -> bool {
         if delete_count == 0 {
             return false;
@@ -46,7 +46,9 @@ impl MassDeletionPolicy {
         if delete_count > self.max_deletions_per_batch {
             return true;
         }
-        total_tracked >= 5 && (delete_count * 100) > (total_tracked * self.max_deletion_percent)
+        total_tracked > 0
+            && delete_count.saturating_mul(100)
+                > total_tracked.saturating_mul(self.max_deletion_percent)
     }
 }
 
@@ -645,8 +647,33 @@ impl SyncReconciler {
             });
         }
 
+        // Both the IPC command and the watcher may observe the same delete burst.
+        // Return the outstanding decision instead of creating a second gate.
+        if !allow_mass_deletions {
+            let pending: Vec<_> = ctx
+                .state_db
+                .lock()
+                .map_err(|_| SyncError::InvalidConfig("state DB lock poisoned".into()))?
+                .list_pending_mass_deletion_gates()?
+                .into_iter()
+                .filter(|g| g.root_id == root.root_id)
+                .map(|g| g.gate_id)
+                .collect();
+            if !pending.is_empty() {
+                return Ok(ReconcileReport {
+                    mass_delete_gates_created: pending,
+                    ..Default::default()
+                });
+            }
+        }
+
         let local_root_path = Path::new(&root.local_path);
         let guard = SyncPathGuard::new(local_root_path)?;
+        if guard.canonical_root() != local_root_path {
+            return Err(SyncError::InvalidConfig(
+                "sync root location changed".into(),
+            ));
+        }
         let filter = ExcludeFilter::load_for_sync_root(local_root_path, &root.exclude_rules)?;
         let drive_id = if root.drive_id == "my_drive" {
             DriveId::my_drive()
@@ -659,12 +686,25 @@ impl SyncReconciler {
         //    transient 429/403/5xx errors (`T-D03`, `TS-11`, never holds SQLite mutex across `.await`)
         let poller = DriveChangesPoller::new(ctx.drive.clone(), 100);
         let mut poll_attempt: u32 = 0;
-        loop {
+        let remote_root = loop {
             ctx.pacer.wait_turn().await;
-            match poller.poll_drive_shared(&drive_id, &ctx.state_db).await {
-                Ok(_) => {
+            let result: Result<String, SyncError> = async {
+                poller.poll_drive_shared(&drive_id, &ctx.state_db).await?;
+                // Parent IDs are opaque, even if the selected folder is the "root" alias.
+                if root.remote_folder_id != "root" {
+                    Ok(root.remote_folder_id.clone())
+                } else if drive_id.is_my_drive() {
+                    ctx.pacer.wait_turn().await;
+                    Ok(ctx.drive.files_get("root").await?.id)
+                } else {
+                    Ok(root.drive_id.clone())
+                }
+            }
+            .await;
+            match result {
+                Ok(id) => {
                     ctx.pacer.record_success();
-                    break;
+                    break id;
                 }
                 Err(SyncError::DriveApi(api_err)) => {
                     match ctx
@@ -684,10 +724,10 @@ impl SyncReconciler {
                 }
                 Err(other) => return Err(other),
             }
-        }
+        };
 
         // 2. Load Base (`sync_state`) and Remote (`remote_nodes`) snapshots
-        let (base_records, remote_records) = {
+        let (mut base_records, remote_records) = {
             let db = ctx
                 .state_db
                 .lock()
@@ -697,16 +737,39 @@ impl SyncReconciler {
             (b, r)
         };
 
+        let (mut remote_snapshots, remote_by_id_map, folder_id_by_rel) =
+            build_remote_tree_snapshots(&remote_root, &remote_records);
+        // An ignored file is absent from the local scan by design, never a deletion.
+        let scan = guard.scan_tree_iterative(&filter)?;
+        let symlinks: HashSet<_> = scan.skipped_symlinks.into_iter().collect();
+        let excluded = |p: &Path| {
+            filter.is_excluded(p, false)
+                || p == Path::new(".clonedriveignore")
+                || p.ancestors().any(|part| symlinks.contains(part))
+        };
+        let ignored_ids: HashSet<_> = remote_snapshots
+            .iter()
+            .filter(|r| excluded(&r.relative_path))
+            .map(|r| r.file_id.clone())
+            .chain(
+                base_records
+                    .iter()
+                    .filter(|b| excluded(Path::new(&b.relative_path)))
+                    .map(|b| b.file_id.clone()),
+            )
+            .collect();
+        base_records.retain(|b| !ignored_ids.contains(&b.file_id));
+        remote_snapshots.retain(|r| !ignored_ids.contains(&r.file_id));
         let base_by_path: HashMap<PathBuf, &SyncStateRecord> = base_records
             .iter()
             .map(|b| (PathBuf::from(&b.relative_path), b))
             .collect();
 
         // 3. Scan local tree iteratively (`TS-03`, `T-T02` symlinks skipped) and compute SHA-256
-        let scan = guard.scan_tree_iterative(&filter)?;
         let mut local_snapshots = Vec::new();
+        let mut scanned_times = HashMap::new();
         for entry in scan.entries {
-            if entry.is_dir {
+            if entry.is_dir || excluded(&entry.relative_path) {
                 continue;
             }
             let abs = guard.resolve_contained_path(&entry.relative_path)?;
@@ -716,7 +779,7 @@ impl SyncReconciler {
                 && b.local_inode == Some(entry.inode)
                 && b.local_dev == Some(entry.dev)
                 && b.base_local_size == Some(entry.size_bytes)
-                && b.base_local_mtime == Some(entry.mtime_secs)
+                && b.base_local_mtime == Some(timestamp_nanos(entry.mtime_secs, entry.mtime_nsec))
                 && let Some(ref base_sha) = b.base_local_sha256
             {
                 base_sha.clone()
@@ -727,6 +790,10 @@ impl SyncReconciler {
                     .map_err(|e| SyncError::io(&abs, e))?
                     .sha256_hex
             };
+            scanned_times.insert(
+                entry.relative_path.clone(),
+                timestamp_nanos(entry.mtime_secs, entry.mtime_nsec),
+            );
             local_snapshots.push(LocalSnapshotNode {
                 relative_path: entry.relative_path,
                 sha256,
@@ -735,10 +802,6 @@ impl SyncReconciler {
                 dev: entry.dev,
             });
         }
-
-        // 4. Build Remote snapshots under `root.remote_folder_id` with deterministic duplicate disambiguation
-        let (remote_snapshots, remote_by_id_map, folder_id_by_rel) =
-            build_remote_tree_snapshots(&root.remote_folder_id, &remote_records);
 
         let base_snapshots: Vec<BaseSnapshotNode> = base_records
             .iter()
@@ -832,7 +895,7 @@ impl SyncReconciler {
                     let _ = guard.open_file_nofollow(&relative_path)?;
                     let parent_id = ensure_remote_parent_folder(
                         &ctx.drive,
-                        &root.remote_folder_id,
+                        &remote_root,
                         relative_path.parent(),
                         &mut known_folders,
                     )
@@ -882,6 +945,7 @@ impl SyncReconciler {
                             &uploaded.id,
                             &relative_path,
                             &abs,
+                            scanned_times.get(&relative_path).copied(),
                             &digest.sha256_hex,
                             uploaded.head_revision_id.clone(),
                             Some(parent_id),
@@ -898,7 +962,7 @@ impl SyncReconciler {
                 } => {
                     let parent_id = ensure_remote_parent_folder(
                         &ctx.drive,
-                        &root.remote_folder_id,
+                        &remote_root,
                         relative_path.parent(),
                         &mut known_folders,
                     )
@@ -925,6 +989,7 @@ impl SyncReconciler {
                                 &file.id,
                                 &relative_path,
                                 &abs,
+                                scanned_times.get(&relative_path).copied(),
                                 &local_sha256,
                                 file.head_revision_id,
                                 Some(parent_id),
@@ -943,6 +1008,7 @@ impl SyncReconciler {
                                 &file_id,
                                 &relative_path,
                                 &abs,
+                                scanned_times.get(&relative_path).copied(),
                                 &new_digest.sha256_hex,
                                 Some(remote_head_rev),
                                 Some(parent_id),
@@ -965,6 +1031,7 @@ impl SyncReconciler {
                                 &uploaded_file.id,
                                 &relative_path,
                                 &abs,
+                                scanned_times.get(&relative_path).copied(),
                                 &local_sha256,
                                 uploaded_file.head_revision_id,
                                 Some(parent_id),
@@ -1048,7 +1115,7 @@ impl SyncReconciler {
                 } => {
                     let new_parent_id = ensure_remote_parent_folder(
                         &ctx.drive,
-                        &root.remote_folder_id,
+                        &remote_root,
                         new_relative_path.parent(),
                         &mut known_folders,
                     )
@@ -1077,6 +1144,7 @@ impl SyncReconciler {
                         &file_id,
                         &new_relative_path,
                         &abs,
+                        scanned_times.get(&new_relative_path).copied(),
                         &sha,
                         updated.head_revision_id,
                         Some(new_parent_id),
@@ -1115,6 +1183,11 @@ impl SyncReconciler {
                     file_id,
                     relative_path,
                 } => {
+                    // A save may recreate a file between the scan and this action.
+                    let abs = guard.resolve_contained_path(&relative_path)?;
+                    if abs.try_exists().map_err(|e| SyncError::io(&abs, e))? {
+                        continue;
+                    }
                     // Always move to Trash (`trashed=true`), NEVER permanent `files.delete` (`AGENTS.md` §3.10)
                     let _ = ctx.drive.trash_file(&file_id).await?;
                     let mut db = ctx
@@ -1135,9 +1208,8 @@ impl SyncReconciler {
                     file_id,
                     relative_path,
                 } => {
-                    let abs = guard.resolve_contained_path(&relative_path)?;
-                    if abs.exists() {
-                        fs::remove_file(&abs).map_err(|e| SyncError::io(&abs, e))?;
+                    if !remove_unchanged_copy(&guard, &relative_path, &file_id, &base_by_path)? {
+                        continue;
                     }
                     let mut db = ctx
                         .state_db
@@ -1158,9 +1230,8 @@ impl SyncReconciler {
                     relative_path,
                 } => {
                     // Selective sync deselection: remove local file ONLY; NEVER touch cloud (`SYNC-02`)
-                    let abs = guard.resolve_contained_path(&relative_path)?;
-                    if abs.exists() {
-                        fs::remove_file(&abs).map_err(|e| SyncError::io(&abs, e))?;
+                    if !remove_unchanged_copy(&guard, &relative_path, &file_id, &base_by_path)? {
+                        continue;
                     }
                     let mut db = ctx
                         .state_db
@@ -1262,7 +1333,7 @@ impl SyncReconciler {
                     let abs = guard.resolve_contained_path(&relative_path)?;
                     let parent_id = ensure_remote_parent_folder(
                         &ctx.drive,
-                        &root.remote_folder_id,
+                        &remote_root,
                         relative_path.parent(),
                         &mut known_folders,
                     )
@@ -1329,6 +1400,7 @@ impl SyncReconciler {
                             &recreated.id,
                             &relative_path,
                             &abs,
+                            scanned_times.get(&relative_path).copied(),
                             &local_sha256,
                             recreated.head_revision_id,
                             Some(parent_id),
@@ -1343,6 +1415,51 @@ impl SyncReconciler {
 
         Ok(report)
     }
+}
+
+// Recheck content before removing a copy, even when scan metadata hit the hash cache.
+fn remove_unchanged_copy(
+    guard: &SyncPathGuard,
+    path: &Path,
+    file_id: &str,
+    base: &HashMap<PathBuf, &SyncStateRecord>,
+) -> Result<bool, SyncError> {
+    use std::io::Read as _;
+    let abs = guard.resolve_contained_path(path)?;
+    if !abs.try_exists().map_err(|e| SyncError::io(&abs, e))? {
+        return Ok(true);
+    }
+    let expected = base
+        .get(path)
+        .filter(|row| row.file_id == file_id)
+        .and_then(|row| row.base_local_sha256.as_deref());
+    let Some(expected) = expected else {
+        return Ok(false);
+    };
+    let mut file = guard.open_file_nofollow(path)?;
+    let mut digest = clonedrive_transfer_engine::StreamingDualHasher::new();
+    let mut buf = vec![0_u8; 65536];
+    loop {
+        let n = file.read(&mut buf).map_err(|e| SyncError::io(path, e))?;
+        if n == 0 {
+            if digest.finalize().sha256_hex != expected {
+                return Ok(false);
+            }
+            let current = fs::symlink_metadata(&abs).map_err(|e| SyncError::io(&abs, e))?;
+            let checked = file.metadata().map_err(|e| SyncError::io(&abs, e))?;
+            if current.ino() != checked.ino() || current.dev() != checked.dev() {
+                return Ok(false);
+            }
+            fs::remove_file(&abs).map_err(|e| SyncError::io(&abs, e))?;
+            return Ok(true);
+        }
+        digest.update(&buf[..n]);
+    }
+}
+
+// Legacy second-resolution rows miss the cache once and are safely rehashed.
+fn timestamp_nanos(seconds: i64, nanos: i64) -> i64 {
+    seconds.saturating_mul(1_000_000_000).saturating_add(nanos)
 }
 
 fn node_key(root_id: &str, file_id: &str) -> String {
@@ -1372,7 +1489,7 @@ fn persist_synced_state(
         relative_path: relative_path.to_string_lossy().into_owned(),
         local_inode: Some(meta.ino()),
         local_dev: Some(meta.dev()),
-        base_local_mtime: Some(meta.mtime()),
+        base_local_mtime: Some(timestamp_nanos(meta.mtime(), meta.mtime_nsec())),
         base_local_size: Some(meta.len()),
         base_local_sha256: Some(sha256.to_owned()),
         base_remote_head_rev: head_revision_id,
@@ -1396,6 +1513,7 @@ fn persist_synced_state_from_drive_file(
     file_id: &str,
     relative_path: &Path,
     abs_path: &Path,
+    scanned_mtime: Option<i64>,
     sha256: &str,
     head_revision_id: Option<String>,
     parent_id: Option<String>,
@@ -1413,7 +1531,8 @@ fn persist_synced_state_from_drive_file(
         relative_path: relative_path.to_string_lossy().into_owned(),
         local_inode: Some(meta.ino()),
         local_dev: Some(meta.dev()),
-        base_local_mtime: Some(meta.mtime()),
+        // An edit during upload must invalidate the cached digest on the next scan.
+        base_local_mtime: scanned_mtime,
         base_local_size: Some(meta.len()),
         base_local_sha256: Some(sha256.to_owned()),
         base_remote_head_rev: head_revision_id,

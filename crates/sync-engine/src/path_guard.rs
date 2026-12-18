@@ -20,6 +20,7 @@ pub struct ScannedEntry {
     pub is_dir: bool,
     pub size_bytes: u64,
     pub mtime_secs: i64,
+    pub mtime_nsec: i64,
     pub inode: u64,
     pub dev: u64,
 }
@@ -300,6 +301,7 @@ impl SyncPathGuard {
                     is_dir,
                     size_bytes: if is_dir { 0 } else { meta.len() },
                     mtime_secs: meta.mtime(),
+                    mtime_nsec: meta.mtime_nsec(),
                     inode: meta.ino(),
                     dev: meta.dev(),
                 });
