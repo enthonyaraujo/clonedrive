@@ -12,6 +12,7 @@ use clonedrive_storage::{
 };
 use clonedrive_transfer_engine::{AccountTransferContext, TransferEngine, hash_file_streaming};
 use futures_util::{StreamExt, stream::FuturesUnordered};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
@@ -768,28 +769,40 @@ impl SyncReconciler {
         // 3. Scan local tree iteratively (`TS-03`, `T-T02` symlinks skipped) and compute SHA-256
         let mut local_snapshots = Vec::new();
         let mut scanned_times = HashMap::new();
-        for entry in scan.entries {
-            if entry.is_dir || excluded(&entry.relative_path) {
-                continue;
-            }
-            let abs = guard.resolve_contained_path(&entry.relative_path)?;
-            // Fast-path cache ONLY when inode+dev+size+mtime all match base; otherwise compute exact SHA-256!
-            // Destructive decisions NEVER rely on mtime alone (`AGENTS.md` §3.6).
-            let sha256 = if let Some(b) = base_by_path.get(&entry.relative_path)
-                && b.local_inode == Some(entry.inode)
-                && b.local_dev == Some(entry.dev)
-                && b.base_local_size == Some(entry.size_bytes)
-                && b.base_local_mtime == Some(timestamp_nanos(entry.mtime_secs, entry.mtime_nsec))
-                && let Some(ref base_sha) = b.base_local_sha256
-            {
-                base_sha.clone()
-            } else {
-                // Verify O_NOFOLLOW before reading bytes (`T-T02`)
-                let _ = guard.open_file_nofollow(&entry.relative_path)?;
-                hash_file_streaming(&abs)
-                    .map_err(|e| SyncError::io(&abs, e))?
-                    .sha256_hex
-            };
+        let workers = engine.download_slots(ctx, 0).min(2);
+        let entries = scan
+            .entries
+            .into_iter()
+            .filter(|e| !e.is_dir && !excluded(&e.relative_path));
+        let mut snapshots = futures_util::stream::iter(entries)
+            .map(|entry| {
+                let cached = base_by_path
+                    .get(&entry.relative_path)
+                    .filter(|b| {
+                        b.local_inode == Some(entry.inode)
+                            && b.local_dev == Some(entry.dev)
+                            && b.base_local_size == Some(entry.size_bytes)
+                            && b.base_local_mtime
+                                == Some(timestamp_nanos(entry.mtime_secs, entry.mtime_nsec))
+                    })
+                    .and_then(|b| b.base_local_sha256.clone());
+                let guard = &guard;
+                async move {
+                    if let Some(digest) = cached {
+                        return Ok((entry, digest));
+                    }
+                    let guard = guard.clone();
+                    tokio::task::spawn_blocking(move || {
+                        let hash = hash_scanned_file(&guard, &entry)?;
+                        Ok::<_, SyncError>((entry, hash))
+                    })
+                    .await
+                    .map_err(|_| SyncError::InvalidConfig("checksum worker stopped".into()))?
+                }
+            })
+            .buffered(workers);
+        while let Some(snapshot) = snapshots.next().await {
+            let (entry, sha256) = snapshot?;
             scanned_times.insert(
                 entry.relative_path.clone(),
                 timestamp_nanos(entry.mtime_secs, entry.mtime_nsec),
@@ -870,7 +883,20 @@ impl SyncReconciler {
 
         // 6. Execute approved actions safely
         let mut known_folders = folder_id_by_rel;
-        let mut actions = plan.actions.into_iter().peekable();
+        // Prefer short downloads inside each independent run only. Never cross
+        // a move, upload, conflict resolution or deletion barrier.
+        let mut actions = plan.actions;
+        for run in actions.chunk_by_mut(|a, b| download_id(a).is_some() && download_id(b).is_some())
+        {
+            if run.len() > 1 {
+                run.sort_by_key(|action| {
+                    download_id(action)
+                        .and_then(|id| remote_by_id_map.get(id))
+                        .is_none_or(|node| node.size_bytes > 1024 * 1024)
+                });
+            }
+        }
+        let mut actions = actions.into_iter().peekable();
         while let Some(action) = actions.next() {
             match action {
                 SyncAction::AdoptSynced {
@@ -1053,7 +1079,7 @@ impl SyncReconciler {
                     let mut first_error = None;
                     let mut next = Some(first);
                     let mut busy = HashSet::new();
-                    let limit = ctx.account_semaphore.available_permits().clamp(1, 16);
+                    let mut limit = engine.download_slots(ctx, 0).min(3);
                     loop {
                         while first_error.is_none() && pending.len() < limit {
                             let Some(action) = next.take().or_else(|| {
@@ -1110,7 +1136,12 @@ impl SyncReconciler {
                         };
                         busy.remove(&path);
                         match result {
-                            Ok(_) => report.downloaded += 1,
+                            Ok(_) => {
+                                report.downloaded += 1;
+                                limit = (limit + 1)
+                                    .min(pending.len() + engine.download_slots(ctx, pending.len()))
+                                    .min(8);
+                            }
                             Err(e) => {
                                 first_error.get_or_insert(e);
                             }
@@ -1440,6 +1471,54 @@ fn remove_unchanged_copy(
 // Legacy second-resolution rows miss the cache once and are safely rehashed.
 fn timestamp_nanos(seconds: i64, nanos: i64) -> i64 {
     seconds.saturating_mul(1_000_000_000).saturating_add(nanos)
+}
+
+fn download_id(action: &SyncAction) -> Option<&str> {
+    match action {
+        SyncAction::DownloadCreate { file_id, .. } | SyncAction::DownloadUpdate { file_id, .. } => {
+            Some(file_id)
+        }
+        _ => None,
+    }
+}
+
+// Hash the already guarded descriptor, never reopen an untrusted filename.
+fn hash_scanned_file(
+    guard: &SyncPathGuard,
+    entry: &crate::ScannedEntry,
+) -> Result<String, SyncError> {
+    use std::fmt::Write as _;
+    use std::io::Read;
+    let path = &entry.relative_path;
+    let mut file = guard.open_file_nofollow(path)?;
+    let before = file.metadata().map_err(|e| SyncError::io(path, e))?;
+    let mut sha = Sha256::new();
+    let mut buf = vec![0_u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf).map_err(|e| SyncError::io(path, e))?;
+        if n == 0 {
+            break;
+        }
+        sha.update(&buf[..n]);
+    }
+    let current = fs::symlink_metadata(guard.resolve_contained_path(path)?)
+        .map_err(|e| SyncError::io(path, e))?;
+    if [before, current].iter().any(|m| {
+        m.dev() != entry.dev
+            || m.ino() != entry.inode
+            || m.len() != entry.size_bytes
+            || m.mtime() != entry.mtime_secs
+            || m.mtime_nsec() != entry.mtime_nsec
+    }) {
+        return Err(SyncError::InvalidConfig(
+            "local file changed during scan".into(),
+        ));
+    }
+    let mut hex = String::with_capacity(64);
+    for byte in sha.finalize() {
+        let _ = write!(hex, "{byte:02x}");
+    }
+    Ok(hex)
 }
 
 #[allow(clippy::too_many_arguments)]

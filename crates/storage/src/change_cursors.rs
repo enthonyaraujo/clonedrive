@@ -213,33 +213,6 @@ impl AccountStateDb {
             })
         })
     }
-
-    /// Lists all cached `remote_nodes` belonging strictly to `drive_id` (`"my_drive"` or Shared Drive ID).
-    pub fn list_remote_nodes_for_drive(
-        &self,
-        drive_id: &str,
-    ) -> Result<Vec<RemoteNodeRecord>, StorageError> {
-        let mut stmt = self.connection().prepare(
-            r"
-            SELECT file_id
-            FROM remote_nodes
-            WHERE drive_id = ?1
-            ORDER BY file_id ASC
-            ",
-        )?;
-        let ids: Vec<String> = stmt
-            .query_map([drive_id], |r| r.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut nodes = Vec::with_capacity(ids.len());
-        for raw_id in ids {
-            if let Ok(fid) = FileId::new(raw_id)
-                && let Some(node) = self.get_remote_node(&fid)?
-            {
-                nodes.push(node);
-            }
-        }
-        Ok(nodes)
-    }
 }
 
 fn unix_now_secs() -> i64 {

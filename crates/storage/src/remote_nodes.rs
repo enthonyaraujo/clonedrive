@@ -195,6 +195,18 @@ impl AccountStateDb {
         Ok(nodes)
     }
 
+    /// Stream one consistent drive snapshot from the incremental Changes cache.
+    /// Avoid an additional SELECT and file ID allocation per node.
+    pub fn list_remote_nodes_for_drive(
+        &self,
+        drive_id: &str,
+    ) -> Result<Vec<RemoteNodeRecord>, StorageError> {
+        let sql = format!(
+            "SELECT {SELECT_NODE_COLS} FROM remote_nodes WHERE drive_id = ?1 ORDER BY file_id ASC"
+        );
+        self.query_node_list(&sql, [drive_id])
+    }
+
     /// Lists all cached trashed items.
     pub fn list_trashed_nodes(&self) -> Result<Vec<RemoteNodeRecord>, StorageError> {
         let sql = format!(
@@ -370,7 +382,7 @@ impl AccountStateDb {
     where
         P: rusqlite::Params,
     {
-        let mut stmt = self.connection().prepare(sql)?;
+        let mut stmt = self.connection().prepare_cached(sql)?;
         let rows = stmt.query_map(params, map_raw_node)?;
         let mut out = Vec::new();
         for row in rows {
@@ -550,6 +562,36 @@ mod tests {
             export_links_json: None,
             updated_at: 100,
         }
+    }
+
+    #[test]
+    fn drive_snapshot_is_ordered_isolated_and_observes_incremental_changes() {
+        let tmp = TempDir::new().unwrap();
+        let mut db = AccountStateDb::open(&tmp.path().join("state.sqlite")).unwrap();
+        let mut other = sample_node("other", None, "other");
+        other.drive_id = DriveId::new("shared").unwrap();
+        let mut b = sample_node("b", None, "second");
+        let a = sample_node("a", None, "first");
+        db.upsert_remote_nodes_batch(&[other, b.clone(), a.clone()])
+            .unwrap();
+        let drive = DriveId::my_drive();
+        assert_eq!(
+            db.list_remote_nodes_for_drive(drive.as_str()).unwrap(),
+            vec![a.clone(), b.clone()]
+        );
+        b.trashed = true;
+        db.apply_changes_page_atomic(
+            drive.as_str(),
+            &[b.clone()],
+            &[a.file_id],
+            "next",
+            b.updated_at,
+        )
+        .unwrap();
+        assert_eq!(
+            db.list_remote_nodes_for_drive(drive.as_str()).unwrap(),
+            vec![b]
+        );
     }
 
     #[test]
