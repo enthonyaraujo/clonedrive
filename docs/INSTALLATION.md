@@ -20,17 +20,17 @@
 
 ```bash
 # Verify package integrity before installing
-sha256sum -c clonedrive-1.0.0-1.fc45.x86_64.rpm.sha256
+sha256sum -c clonedrive-1.0.0-2.fc45.x86_64.rpm.sha256
 
 # Clean install or in-place upgrade
-sudo dnf install ./clonedrive-1.0.0-1.fc45.x86_64.rpm
+sudo dnf install ./clonedrive-1.0.0-2.fc45.x86_64.rpm
 ```
 
 ### Build RPM Locally from Source
 
 ```bash
 ./packaging/rpm/build-rpm.sh 1.0.0 dist
-sudo dnf install ./dist/clonedrive-1.0.0-1.*.rpm
+sudo dnf install ./dist/clonedrive-1.0.0-2.*.rpm
 ```
 
 ### Uninstall (Fedora)

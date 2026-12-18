@@ -2,7 +2,7 @@
 
 Name:           clonedrive
 Version:        %{?_pkgver:%{_pkgver}}%{!?_pkgver:1.0.0}
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Native Linux Google Drive client written in Rust
 
 License:        MIT OR Apache-2.0
@@ -101,5 +101,8 @@ fi
 %{_datadir}/fish/vendor_completions.d/clonedrive-cli.fish
 
 %changelog
+* Fri Dec 18 2026 CloneDrive Contributors <noreply@github.com> - 1.0.0-2
+- Schedule adaptive downloads and batch cached metadata reads.
+
 * Tue Dec 15 2026 CloneDrive Contributors <noreply@github.com> - 1.0.0-1
 - Initial native Fedora RPM package for CloneDrive v1.0.0
