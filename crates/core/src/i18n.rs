@@ -123,6 +123,14 @@ pub enum TextKey {
     // Accounts & User-Supplied OAuth (BYOC / Personal Mode)
     AccountsLinkedTitle,
     AccountsEmptyHint,
+    FilesLoading,
+    SyncAdvanced,
+    SyncDriveId,
+    SyncPathHint,
+    SyncChooseFolders,
+    SyncFoldersCount,
+    SyncManageFolders,
+    SyncTracked,
     WelcomeTitle,
     WelcomeIntro,
     CloudGuide,
@@ -326,6 +334,14 @@ pub const ALL_TEXT_KEYS: &[TextKey] = &[
     TextKey::KeyboardShortcutsHint,
     TextKey::AccountsLinkedTitle,
     TextKey::AccountsEmptyHint,
+    TextKey::FilesLoading,
+    TextKey::SyncAdvanced,
+    TextKey::SyncDriveId,
+    TextKey::SyncPathHint,
+    TextKey::SyncChooseFolders,
+    TextKey::SyncFoldersCount,
+    TextKey::SyncManageFolders,
+    TextKey::SyncTracked,
     TextKey::WelcomeTitle,
     TextKey::WelcomeIntro,
     TextKey::CloudGuide,
@@ -543,6 +559,14 @@ const fn translate_en(key: TextKey) -> &'static str {
         TextKey::AccountsEmptyHint => {
             "No Google accounts are linked yet. Enter your own Google Cloud Desktop Client ID and Client Secret below to sign in via your default browser."
         }
+        TextKey::FilesLoading => "Loading files…",
+        TextKey::SyncAdvanced => "Drive and folder IDs",
+        TextKey::SyncDriveId => "Drive ID",
+        TextKey::SyncPathHint => "Enter an absolute path to a local folder.",
+        TextKey::SyncChooseFolders => "Choose folders",
+        TextKey::SyncFoldersCount => "Sync folders",
+        TextKey::SyncManageFolders => "Manage folders",
+        TextKey::SyncTracked => "Tracked files",
         TextKey::WelcomeTitle => "Your Drive on Linux",
         TextKey::WelcomeIntro => {
             "Browse your files and choose which folders to sync on this computer."
@@ -667,24 +691,24 @@ const fn translate_en(key: TextKey) -> &'static str {
         TextKey::TransfersDirectionUpload => "Upload",
         TextKey::TransfersDirectionDownload => "Download",
         TextKey::TransfersDirectionExport => "Export",
-        TextKey::SyncRootsTitle => "Mirrored & Selective Sync Folders",
+        TextKey::SyncRootsTitle => "Synced folders",
         TextKey::SyncAddRootTitle => "Add Sync Folder",
         TextKey::SyncLocalPathLabel => "Local folder path",
         TextKey::SyncRemoteFolderLabel => "Remote folder ID",
         TextKey::SyncModeMirror => "Full Mirror",
-        TextKey::SyncModeSelective => "Selective Subtrees",
+        TextKey::SyncModeSelective => "Selected folders only",
         TextKey::SyncSelectiveSubtreesLabel => {
             "Selected subtrees (comma-separated, deselecting never deletes cloud)"
         }
         TextKey::SyncExcludeRulesLabel => "Exclude rules (.clonedriveignore, one pattern per line)",
-        TextKey::SyncAddRootButton => "Add Sync Root",
+        TextKey::SyncAddRootButton => "Add folder",
         TextKey::SyncSaveConfigButton => "Save Rules",
         TextKey::SyncRemoveRootButton => "Unlink Folder",
         TextKey::SyncNowButton => "Sync Now",
         TextKey::SyncPauseAllButton => "Pause Sync",
         TextKey::SyncResumeAllButton => "Resume Sync",
         TextKey::SyncEmptyRoots => {
-            "No sync folders configured yet. Add a local folder above to start bidirectional sync."
+            "Choose a folder to sync changes between this computer and Drive."
         }
         TextKey::SyncConflictsTitle => "Conflict Resolver",
         TextKey::SyncNoConflicts => "No unresolved sync conflicts.",
@@ -793,6 +817,14 @@ const fn translate_pt_br(key: TextKey) -> &'static str {
         TextKey::AccountsEmptyHint => {
             "Nenhuma conta Google vinculada ainda. Informe abaixo o seu próprio Client ID e Client Secret Desktop do Google Cloud para entrar pelo navegador padrão."
         }
+        TextKey::FilesLoading => "Carregando arquivos…",
+        TextKey::SyncAdvanced => "IDs do Drive e da pasta",
+        TextKey::SyncDriveId => "ID do Drive",
+        TextKey::SyncPathHint => "Informe o caminho completo de uma pasta local.",
+        TextKey::SyncChooseFolders => "Escolher pastas",
+        TextKey::SyncFoldersCount => "Pastas configuradas",
+        TextKey::SyncManageFolders => "Gerenciar pastas",
+        TextKey::SyncTracked => "Arquivos acompanhados",
         TextKey::WelcomeTitle => "Seu Drive no Linux",
         TextKey::WelcomeIntro => {
             "Acesse seus arquivos e escolha quais pastas sincronizar neste computador."
@@ -921,12 +953,12 @@ const fn translate_pt_br(key: TextKey) -> &'static str {
         TextKey::TransfersDirectionUpload => "Upload",
         TextKey::TransfersDirectionDownload => "Download",
         TextKey::TransfersDirectionExport => "Exportação",
-        TextKey::SyncRootsTitle => "Pastas sincronizadas (Espelho e Seletivo)",
+        TextKey::SyncRootsTitle => "Pastas sincronizadas",
         TextKey::SyncAddRootTitle => "Adicionar pasta de sincronização",
         TextKey::SyncLocalPathLabel => "Caminho local da pasta",
         TextKey::SyncRemoteFolderLabel => "ID da pasta remota",
         TextKey::SyncModeMirror => "Espelho completo",
-        TextKey::SyncModeSelective => "Subárvores seletivas",
+        TextKey::SyncModeSelective => "Só as pastas escolhidas",
         TextKey::SyncSelectiveSubtreesLabel => {
             "Subárvores selecionadas (separadas por vírgula; desmarcar nunca apaga na nuvem)"
         }
@@ -940,9 +972,9 @@ const fn translate_pt_br(key: TextKey) -> &'static str {
         TextKey::SyncPauseAllButton => "Pausar sync",
         TextKey::SyncResumeAllButton => "Retomar sync",
         TextKey::SyncEmptyRoots => {
-            "Nenhuma pasta de sincronização configurada ainda. Adicione uma pasta local acima para iniciar o sync bidirecional."
+            "Escolha uma pasta para sincronizar as alterações entre este computador e o Drive."
         }
-        TextKey::SyncConflictsTitle => "Resolvedor de Conflitos",
+        TextKey::SyncConflictsTitle => "Conflitos",
         TextKey::SyncNoConflicts => "Nenhum conflito de sincronização pendente.",
         TextKey::SyncConflictOriginal => "Arquivo original",
         TextKey::SyncConflictCopy => "Cópia de conflito preservada",

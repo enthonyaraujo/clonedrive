@@ -294,6 +294,23 @@ mod tests {
     }
 
     #[test]
+    fn strong_labels_stay_readable_after_applying_either_theme() {
+        for theme in [ResolvedTheme::Dark, ResolvedTheme::Light] {
+            let ctx = Context::default();
+            let palette = apply_theme(&ctx, theme);
+            let foreground = ctx
+                .style_of(match theme {
+                    ResolvedTheme::Dark => egui::Theme::Dark,
+                    ResolvedTheme::Light => egui::Theme::Light,
+                })
+                .visuals
+                .strong_text_color();
+            assert!(contrast_ratio(foreground, palette.bg_surface) >= 4.5);
+            assert!(contrast_ratio(foreground, palette.bg_canvas) >= 4.5);
+        }
+    }
+
+    #[test]
     fn palettes_meet_wcag_aa_text_contrast() {
         for palette in [Palette::light(), Palette::dark()] {
             assert!(contrast_ratio(palette.text_primary, palette.bg_surface) >= 7.0);

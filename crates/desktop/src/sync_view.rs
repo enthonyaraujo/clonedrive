@@ -56,10 +56,15 @@ impl SyncViewState {
     }
 
     fn ensure_account_selected(&mut self, snapshot: &DaemonSnapshot) {
-        if self.selected_account_id.is_empty()
-            && let Some(first) = snapshot.accounts.first()
+        if !snapshot
+            .accounts
+            .iter()
+            .any(|a| a.account_id == self.selected_account_id)
         {
-            self.selected_account_id.clone_from(&first.account_id);
+            *self = Self::new();
+            if let Some(first) = snapshot.accounts.first() {
+                self.selected_account_id.clone_from(&first.account_id);
+            }
         }
     }
 
@@ -90,62 +95,75 @@ pub(crate) fn render_sync_view(
     state.ensure_account_selected(snapshot);
     let sync = &snapshot.sync_status;
 
-    // Global Pause / Resume / Sync Now / Refresh toolbar
-    surface_card(ui, palette, |ui| {
-        ui.set_width(ui.available_width());
-        ui.horizontal_wrapped(|ui| {
-            let overall_badge = if sync.pending_mass_deletions > 0 {
-                (t(lang, TextKey::BadgeError), palette.error)
-            } else if sync.unresolved_conflicts > 0 {
-                (t(lang, TextKey::BadgeConflict), palette.conflict)
-            } else if sync.roots_total > 0 && sync.roots_paused == sync.roots_total {
-                (t(lang, TextKey::BadgePaused), palette.paused)
-            } else {
-                (t(lang, TextKey::BadgeSynced), palette.synced)
-            };
-            status_badge(ui, overall_badge.0, overall_badge.1);
-            ui.add_space(Spacing::SM);
+    if sync.roots_total > 0 || snapshot.sync_feedback.is_some() {
+        // Global Pause / Resume / Sync Now / Refresh toolbar
+        surface_card(ui, palette, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                if sync.roots_total <= 1 {
+                    if ui.button(t(lang, TextKey::ActionRefresh)).clicked() {
+                        bridge.send(DaemonCommand::LoadSyncStatus);
+                    }
+                    return;
+                }
+                let overall_badge = if sync.pending_mass_deletions > 0 {
+                    (t(lang, TextKey::BadgeError), palette.error)
+                } else if sync.unresolved_conflicts > 0 {
+                    (t(lang, TextKey::BadgeConflict), palette.conflict)
+                } else if sync.roots_total > 0 && sync.roots_paused == sync.roots_total {
+                    (t(lang, TextKey::BadgePaused), palette.paused)
+                } else {
+                    (t(lang, TextKey::BadgeSynced), palette.synced)
+                };
+                status_badge(ui, overall_badge.0, overall_badge.1);
+                ui.add_space(Spacing::SM);
 
-            if ui.button(t(lang, TextKey::SyncNowButton)).clicked() {
-                bridge.send(DaemonCommand::TriggerSyncNow {
-                    account_id: String::new(),
-                    root_id: String::new(),
-                });
-            }
-            if ui.button(t(lang, TextKey::SyncPauseAllButton)).clicked() {
-                bridge.send(DaemonCommand::SetSyncPaused {
-                    account_id: String::new(),
-                    root_id: String::new(),
-                    paused: true,
-                });
-            }
-            if ui.button(t(lang, TextKey::SyncResumeAllButton)).clicked() {
-                bridge.send(DaemonCommand::SetSyncPaused {
-                    account_id: String::new(),
-                    root_id: String::new(),
-                    paused: false,
-                });
-            }
-            if ui.button(t(lang, TextKey::ActionRefresh)).clicked() {
-                bridge.send(DaemonCommand::LoadSyncStatus);
+                if sync.roots_paused < sync.roots_total
+                    && ui.button(t(lang, TextKey::SyncNowButton)).clicked()
+                {
+                    bridge.send(DaemonCommand::TriggerSyncNow {
+                        account_id: String::new(),
+                        root_id: String::new(),
+                    });
+                }
+                if sync.roots_paused < sync.roots_total
+                    && ui.button(t(lang, TextKey::SyncPauseAllButton)).clicked()
+                {
+                    bridge.send(DaemonCommand::SetSyncPaused {
+                        account_id: String::new(),
+                        root_id: String::new(),
+                        paused: true,
+                    });
+                }
+                if sync.roots_paused > 0
+                    && ui.button(t(lang, TextKey::SyncResumeAllButton)).clicked()
+                {
+                    bridge.send(DaemonCommand::SetSyncPaused {
+                        account_id: String::new(),
+                        root_id: String::new(),
+                        paused: false,
+                    });
+                }
+                if ui.button(t(lang, TextKey::ActionRefresh)).clicked() {
+                    bridge.send(DaemonCommand::LoadSyncStatus);
+                }
+            });
+
+            if let Some(ref feedback) = snapshot.sync_feedback {
+                ui.add_space(Spacing::SM);
+                match feedback {
+                    Ok(msg) => {
+                        ui.label(RichText::new(msg).size(12.5).color(palette.synced.fg));
+                    }
+                    Err(err) => {
+                        ui.label(RichText::new(err).size(12.5).color(palette.error.fg));
+                    }
+                }
             }
         });
 
-        if let Some(ref feedback) = snapshot.sync_feedback {
-            ui.add_space(Spacing::SM);
-            match feedback {
-                Ok(msg) => {
-                    ui.label(RichText::new(msg).size(12.5).color(palette.synced.fg));
-                }
-                Err(err) => {
-                    ui.label(RichText::new(err).size(12.5).color(palette.error.fg));
-                }
-            }
-        }
-    });
-
-    ui.add_space(Spacing::LG);
-
+        ui.add_space(Spacing::LG);
+    }
     // 3. Configured Sync Roots list
     surface_card(ui, palette, |ui| {
         ui.set_width(ui.available_width());
@@ -178,45 +196,46 @@ pub(crate) fn render_sync_view(
 
     ui.add_space(Spacing::LG);
 
-    // 4. Guided Conflict Resolution panel (`SYNC-08`, `T-T03`)
-    surface_card(ui, palette, |ui| {
-        ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(t(lang, TextKey::SyncConflictsTitle))
-                    .size(15.0)
-                    .strong()
-                    .color(palette.text_primary),
-            );
-            if !sync.conflicts.is_empty() {
-                ui.add_space(Spacing::SM);
-                status_badge(
-                    ui,
-                    &format!(
-                        "{} {}",
-                        sync.conflicts.len(),
-                        t(lang, TextKey::BadgeConflict)
-                    ),
-                    palette.conflict,
+    if !sync.conflicts.is_empty() || sync.unresolved_conflicts > 0 {
+        // 4. Guided Conflict Resolution panel (`SYNC-08`, `T-T03`)
+        surface_card(ui, palette, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(t(lang, TextKey::SyncConflictsTitle))
+                        .size(15.0)
+                        .strong()
+                        .color(palette.text_primary),
                 );
+                if !sync.conflicts.is_empty() {
+                    ui.add_space(Spacing::SM);
+                    status_badge(
+                        ui,
+                        &format!(
+                            "{} {}",
+                            sync.conflicts.len(),
+                            t(lang, TextKey::BadgeConflict)
+                        ),
+                        palette.conflict,
+                    );
+                }
+            });
+            ui.add_space(Spacing::SM);
+
+            if sync.conflicts.is_empty() {
+                ui.label(
+                    RichText::new(t(lang, TextKey::SyncNoConflicts))
+                        .size(13.0)
+                        .color(palette.text_secondary),
+                );
+            } else {
+                for conflict in &sync.conflicts {
+                    render_conflict_card(ui, palette, lang, conflict, bridge);
+                    ui.add_space(Spacing::SM);
+                }
             }
         });
-        ui.add_space(Spacing::SM);
-
-        if sync.conflicts.is_empty() {
-            ui.label(
-                RichText::new(t(lang, TextKey::SyncNoConflicts))
-                    .size(13.0)
-                    .color(palette.text_secondary),
-            );
-        } else {
-            for conflict in &sync.conflicts {
-                render_conflict_card(ui, palette, lang, conflict, bridge);
-                ui.add_space(Spacing::SM);
-            }
-        }
-    });
-
+    }
     // 5. Blocking Mass-Deletion Circuit-Breaker Modal (`T-D01`, `SYNC-09`)
     render_mass_delete_modal(ui.ctx(), palette, lang, snapshot, bridge, state);
 }
@@ -373,144 +392,162 @@ fn render_add_sync_root_card(
 ) {
     surface_card(ui, palette, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(
+        egui::CollapsingHeader::new(
             RichText::new(t(lang, TextKey::SyncAddRootTitle))
-                .size(15.0)
-                .strong()
-                .color(palette.text_primary),
-        );
-        ui.add_space(Spacing::SM);
+                .size(16.0)
+                .strong(),
+        )
+        .default_open(snapshot.sync_status.roots.is_empty())
+        .show(ui, |ui| {
+            if snapshot.accounts.is_empty() {
+                ui.label(
+                    RichText::new(t(lang, TextKey::FilesNoAccountHint))
+                        .size(13.0)
+                        .color(palette.text_secondary),
+                );
+                return;
+            }
 
-        if snapshot.accounts.is_empty() {
-            ui.label(
-                RichText::new(t(lang, TextKey::FilesNoAccountHint))
-                    .size(13.0)
-                    .color(palette.text_secondary),
-            );
-            return;
-        }
+            ui.horizontal_wrapped(|ui| {
+                egui::ComboBox::from_id_salt("sync_account_selector")
+                    .selected_text(
+                        snapshot
+                            .accounts
+                            .iter()
+                            .find(|a| a.account_id == state.selected_account_id)
+                            .map_or_else(
+                                || state.selected_account_id.as_str(),
+                                |a| a.email.as_str(),
+                            ),
+                    )
+                    .show_ui(ui, |ui| {
+                        for acct in &snapshot.accounts {
+                            ui.selectable_value(
+                                &mut state.selected_account_id,
+                                acct.account_id.clone(),
+                                format!("{} <{}>", acct.display_name, acct.email),
+                            );
+                        }
+                    });
+            });
+            ui.collapsing(t(lang, TextKey::SyncAdvanced), |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(t(lang, TextKey::SyncDriveId))
+                            .size(12.5)
+                            .color(palette.text_secondary),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut state.drive_id_input)
+                            .desired_width(120.0)
+                            .hint_text("my_drive"),
+                    );
 
-        ui.horizontal_wrapped(|ui| {
-            egui::ComboBox::from_id_salt("sync_account_selector")
-                .selected_text(
-                    snapshot
-                        .accounts
-                        .iter()
-                        .find(|a| a.account_id == state.selected_account_id)
-                        .map_or_else(|| state.selected_account_id.as_str(), |a| a.email.as_str()),
-                )
-                .show_ui(ui, |ui| {
-                    for acct in &snapshot.accounts {
-                        ui.selectable_value(
-                            &mut state.selected_account_id,
-                            acct.account_id.clone(),
-                            format!("{} <{}>", acct.display_name, acct.email),
-                        );
-                    }
+                    ui.label(
+                        RichText::new(t(lang, TextKey::SyncRemoteFolderLabel))
+                            .size(12.5)
+                            .color(palette.text_secondary),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut state.remote_folder_input)
+                            .desired_width(140.0)
+                            .hint_text("root"),
+                    );
                 });
+            });
 
-            ui.label(
-                RichText::new("Drive ID:")
-                    .size(12.5)
-                    .color(palette.text_secondary),
-            );
-            ui.add(
-                egui::TextEdit::singleline(&mut state.drive_id_input)
-                    .desired_width(120.0)
-                    .hint_text("my_drive"),
-            );
+            ui.add_space(Spacing::SM);
 
-            ui.label(
-                RichText::new(t(lang, TextKey::SyncRemoteFolderLabel))
-                    .size(12.5)
-                    .color(palette.text_secondary),
-            );
-            ui.add(
-                egui::TextEdit::singleline(&mut state.remote_folder_input)
-                    .desired_width(140.0)
-                    .hint_text("root"),
-            );
-        });
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new(t(lang, TextKey::SyncLocalPathLabel))
+                        .size(12.5)
+                        .color(palette.text_secondary),
+                );
+                ui.add(
+                    egui::TextEdit::singleline(&mut state.local_path_input)
+                        .desired_width(ui.available_width())
+                        .hint_text("/home/user/Drive"),
+                );
+            });
 
-        ui.add_space(Spacing::SM);
+            ui.add_space(Spacing::SM);
 
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(t(lang, TextKey::SyncLocalPathLabel))
-                    .size(12.5)
-                    .color(palette.text_secondary),
-            );
-            ui.add(
-                egui::TextEdit::singleline(&mut state.local_path_input)
-                    .desired_width(360.0)
-                    .hint_text("/home/user/GoogleDrive"),
-            );
-        });
+            ui.horizontal_wrapped(|ui| {
+                ui.radio_value(
+                    &mut state.selected_mode,
+                    "mirror".to_owned(),
+                    t(lang, TextKey::SyncModeMirror),
+                );
+                ui.radio_value(
+                    &mut state.selected_mode,
+                    "selective".to_owned(),
+                    t(lang, TextKey::SyncModeSelective),
+                );
+            });
 
-        ui.add_space(Spacing::SM);
+            if state.selected_mode == "selective" {
+                ui.add_space(Spacing::XS);
+                ui.label(
+                    RichText::new(t(lang, TextKey::SyncSelectiveSubtreesLabel))
+                        .size(12.0)
+                        .color(palette.text_secondary),
+                );
+                ui.add(
+                    egui::TextEdit::multiline(&mut state.subtrees_input)
+                        .desired_rows(2)
+                        .desired_width(480.0)
+                        .hint_text("Documents\nProjects/2026"),
+                );
+            }
 
-        ui.horizontal(|ui| {
-            ui.radio_value(
-                &mut state.selected_mode,
-                "mirror".to_owned(),
-                t(lang, TextKey::SyncModeMirror),
-            );
-            ui.radio_value(
-                &mut state.selected_mode,
-                "selective".to_owned(),
-                t(lang, TextKey::SyncModeSelective),
-            );
-        });
-
-        if state.selected_mode == "selective" {
             ui.add_space(Spacing::XS);
             ui.label(
-                RichText::new(t(lang, TextKey::SyncSelectiveSubtreesLabel))
+                RichText::new(t(lang, TextKey::SyncExcludeRulesLabel))
                     .size(12.0)
                     .color(palette.text_secondary),
             );
             ui.add(
-                egui::TextEdit::multiline(&mut state.subtrees_input)
+                egui::TextEdit::multiline(&mut state.excludes_input)
                     .desired_rows(2)
                     .desired_width(480.0)
-                    .hint_text("Documents\nProjects/2026"),
+                    .hint_text("node_modules/\n*.tmp"),
             );
-        }
 
-        ui.add_space(Spacing::XS);
-        ui.label(
-            RichText::new(t(lang, TextKey::SyncExcludeRulesLabel))
-                .size(12.0)
-                .color(palette.text_secondary),
-        );
-        ui.add(
-            egui::TextEdit::multiline(&mut state.excludes_input)
-                .desired_rows(2)
-                .desired_width(480.0)
-                .hint_text("node_modules/\n*.tmp"),
-        );
-
-        ui.add_space(Spacing::SM);
-        let can_add =
-            !state.selected_account_id.is_empty() && !state.local_path_input.trim().is_empty();
-        if ui
-            .add_enabled(
-                can_add,
-                egui::Button::new(t(lang, TextKey::SyncAddRootButton)),
-            )
-            .clicked()
-        {
-            bridge.send(DaemonCommand::AddSyncRoot {
-                account_id: state.selected_account_id.clone(),
-                drive_id: state.drive_id_input.trim().to_owned(),
-                remote_folder_id: state.remote_folder_input.trim().to_owned(),
-                local_path: state.local_path_input.trim().to_owned(),
-                mode: state.selected_mode.clone(),
-                exclude_rules: parse_lines(&state.excludes_input),
-                selected_subtrees: parse_lines(&state.subtrees_input),
-            });
-            state.local_path_input.clear();
-        }
+            ui.add_space(Spacing::SM);
+            let path = state.local_path_input.trim();
+            let absolute = std::path::Path::new(path).is_absolute();
+            if !path.is_empty() && !absolute {
+                ui.colored_label(palette.error.fg, t(lang, TextKey::SyncPathHint));
+            }
+            let can_add = absolute
+                && !state.selected_account_id.is_empty()
+                && !state.drive_id_input.trim().is_empty()
+                && !state.remote_folder_input.trim().is_empty()
+                && (state.selected_mode != "selective" || !state.subtrees_input.trim().is_empty());
+            if ui
+                .add_enabled(
+                    can_add,
+                    egui::Button::new(t(lang, TextKey::SyncAddRootButton)),
+                )
+                .clicked()
+            {
+                bridge.send(DaemonCommand::AddSyncRoot {
+                    account_id: state.selected_account_id.clone(),
+                    drive_id: state.drive_id_input.trim().to_owned(),
+                    remote_folder_id: state.remote_folder_input.trim().to_owned(),
+                    local_path: state.local_path_input.trim().to_owned(),
+                    mode: state.selected_mode.clone(),
+                    exclude_rules: parse_lines(&state.excludes_input),
+                    selected_subtrees: if state.selected_mode == "selective" {
+                        parse_lines(&state.subtrees_input)
+                    } else {
+                        Vec::new()
+                    },
+                });
+                state.local_path_input.clear();
+            }
+        });
     });
 }
 
@@ -557,8 +594,17 @@ fn render_sync_root_row(
                 );
                 ui.label(
                     RichText::new(format!(
-                        "({} • drive:{} • folder:{} • {} tracked)",
-                        root.mode, root.drive_id, root.remote_folder_id, root.tracked_count
+                        "{} · {}: {}",
+                        t(
+                            lang,
+                            if root.mode == "mirror" {
+                                TextKey::SyncModeMirror
+                            } else {
+                                TextKey::SyncModeSelective
+                            }
+                        ),
+                        t(lang, TextKey::SyncTracked),
+                        root.tracked_count
                     ))
                     .size(12.0)
                     .color(palette.text_muted),
@@ -567,7 +613,7 @@ fn render_sync_root_row(
 
             ui.add_space(Spacing::XS);
             ui.horizontal_wrapped(|ui| {
-                if ui.button(t(lang, TextKey::SyncNowButton)).clicked() {
+                if !root.paused && ui.button(t(lang, TextKey::SyncNowButton)).clicked() {
                     bridge.send(DaemonCommand::TriggerSyncNow {
                         account_id: root.account_id.clone(),
                         root_id: root.root_id.clone(),

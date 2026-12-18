@@ -198,30 +198,39 @@ pub(crate) fn render_transfers_view(
                     .color(palette.text_primary),
             );
             ui.add_space(Spacing::MD);
-            if ui.button(t(lang, TextKey::TransfersPauseAll)).clicked() {
+            if (summary.active_count > 0 || summary.queued_count > 0)
+                && ui.button(t(lang, TextKey::TransfersPauseAll)).clicked()
+            {
                 bridge.send(DaemonCommand::PauseTransfers {
                     account_id: String::new(),
                     job_id: String::new(),
                 });
             }
-            if ui.button(t(lang, TextKey::TransfersResumeAll)).clicked() {
+            if summary.paused_count > 0 && ui.button(t(lang, TextKey::TransfersResumeAll)).clicked()
+            {
                 bridge.send(DaemonCommand::ResumeTransfers {
                     account_id: String::new(),
                     job_id: String::new(),
                 });
             }
         });
-        ui.add_space(Spacing::SM);
-        ui.add(
-            ProgressBar::new(agg_fraction)
-                .desired_height(10.0)
-                .text(format!(
+        // Keep the IDs of the controls below stable when progress disappears.
+        ui.scope(|ui| {
+            ui.add_space(Spacing::SM);
+            if summary.total_bytes_active > 0 {
+                ui.label(format!(
                     "{} / {} ({})",
                     format_bytes(summary.transferred_bytes_active),
                     format_bytes(summary.total_bytes_active),
                     format_speed(summary.aggregate_speed_bytes_per_sec)
-                )),
-        );
+                ));
+                ui.add(
+                    ProgressBar::new(agg_fraction)
+                        .desired_height(8.0)
+                        .fill(palette.accent),
+                );
+            }
+        });
         ui.add_space(Spacing::MD);
         ui.collapsing(t(lang, TextKey::TransfersBandwidthTitle), |ui| {
             ui.add_space(Spacing::XS);
@@ -246,13 +255,13 @@ pub(crate) fn render_transfers_view(
                         .hint_text("0"),
                 );
                 ui.add_space(Spacing::MD);
+                let Some((ul, dl)) =
+                    parse_limits(&state.upload_limit_input, &state.download_limit_input)
+                else {
+                    ui.colored_label(palette.error.fg, t(lang, TextKey::LimitInvalid));
+                    return;
+                };
                 if ui.button(t(lang, TextKey::TransfersApplyLimits)).clicked() {
-                    let ul = state.upload_limit_input.trim().parse::<u64>().unwrap_or(0);
-                    let dl = state
-                        .download_limit_input
-                        .trim()
-                        .parse::<u64>()
-                        .unwrap_or(0);
                     state.upload_limit_input = ul.to_string();
                     state.download_limit_input = dl.to_string();
                     bridge.send(DaemonCommand::SetBandwidthLimits {
@@ -336,6 +345,10 @@ pub(crate) fn render_transfers_view(
             ui.add_space(Spacing::SM);
         }
     });
+}
+
+fn parse_limits(upload: &str, download: &str) -> Option<(u64, u64)> {
+    Some((upload.trim().parse().ok()?, download.trim().parse().ok()?))
 }
 
 fn render_transfer_row(
@@ -474,6 +487,15 @@ fn format_speed(bytes_per_sec: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn invalid_limits_never_silently_disable_throttling() {
+        assert_eq!(super::parse_limits(" 0 ", "123"), Some((0, 123)));
+        for value in ["-1", "", "many", "1.5", "18446744073709551616"] {
+            assert_eq!(super::parse_limits(value, "23"), None);
+            assert_eq!(super::parse_limits("23", value), None);
+        }
+    }
+
     use super::*;
     use crate::theme::{ResolvedTheme, apply_theme};
     use std::time::{Duration, Instant};

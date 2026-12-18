@@ -433,18 +433,18 @@ impl DesktopApp {
             if ui.available_width() >= 760.0 {
                 ui.columns(2, |columns| {
                     render_quota(&mut columns[0]);
-                    Self::render_daemon_card(
+                    Self::render_folders_card(
+                        &mut self.active_view,
                         &mut columns[1],
                         snapshot,
                         lang,
                         palette,
-                        &self.bridge,
                     );
                 });
             } else {
                 render_quota(ui);
                 ui.add_space(Spacing::LG);
-                Self::render_daemon_card(ui, snapshot, lang, palette, &self.bridge);
+                Self::render_folders_card(&mut self.active_view, ui, snapshot, lang, palette);
             }
             ui.add_space(Spacing::LG);
         }
@@ -458,53 +458,37 @@ impl DesktopApp {
         );
     }
 
-    fn render_daemon_card(
+    fn render_folders_card(
+        active_view: &mut NavView,
         ui: &mut Ui,
         snapshot: &crate::dbus_bridge::DaemonSnapshot,
         lang: Language,
         palette: Palette,
-        bridge: &DbusBridge,
     ) {
+        let sync = &snapshot.sync_status;
         surface_card(ui, palette, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(
-                RichText::new(t(lang, TextKey::OverviewDaemonCard))
-                    .size(15.5)
-                    .strong()
-                    .color(palette.text_primary),
-            );
-            ui.add_space(Spacing::SM);
-
-            if let Some(ref status) = snapshot.status {
-                if let Some(version) = &snapshot.version {
-                    ui.label(
-                        RichText::new(format!("clonedrived · v{}", version.version))
-                            .color(palette.text_secondary),
-                    );
-                }
-                ui.add_space(Spacing::MD);
-                ui.horizontal_wrapped(|ui| {
-                    if status.paused {
-                        if ui.button(t(lang, TextKey::ActionResumeSync)).clicked() {
-                            bridge.send(DaemonCommand::SetPaused(false));
-                        }
-                    } else if ui.button(t(lang, TextKey::ActionPauseSync)).clicked() {
-                        bridge.send(DaemonCommand::SetPaused(true));
-                    }
-                    if ui.button(t(lang, TextKey::ActionRefresh)).clicked() {
-                        bridge.send(DaemonCommand::Refresh);
-                    }
-                });
+            ui.label(RichText::new(t(lang, TextKey::NavSync)).size(16.0).strong());
+            let info = if sync.roots.is_empty() {
+                t(lang, TextKey::SyncEmptyRoots).to_owned()
             } else {
-                let err = snapshot
-                    .last_error
-                    .as_deref()
-                    .unwrap_or("Start clonedrived in this user session to connect.");
-                ui.label(RichText::new(err).color(palette.error.fg));
-                ui.add_space(Spacing::SM);
-                if ui.button(t(lang, TextKey::ActionRetryConnection)).clicked() {
-                    bridge.send(DaemonCommand::Refresh);
-                }
+                format!(
+                    "{}: {}  ·  {}: {}",
+                    t(lang, TextKey::SyncFoldersCount),
+                    sync.roots.len(),
+                    t(lang, TextKey::SyncConflictsTitle),
+                    sync.unresolved_conflicts
+                )
+            };
+            ui.label(RichText::new(info).color(palette.text_secondary));
+            ui.add_space(Spacing::SM);
+            let key = if sync.roots.is_empty() {
+                TextKey::SyncChooseFolders
+            } else {
+                TextKey::SyncManageFolders
+            };
+            if ui.button(t(lang, key)).clicked() {
+                *active_view = NavView::Sync;
             }
         });
     }
@@ -1027,13 +1011,18 @@ impl eframe::App for DesktopApp {
         let palette = self.palette;
         let lang = self.config.language;
         let connected = snapshot.connected;
-        let paused = snapshot.status.as_ref().is_some_and(|s| s.paused);
+        let paused = snapshot.sync_status.roots_total > 0
+            && snapshot.sync_status.roots_total == snapshot.sync_status.roots_paused;
 
         if (!connected || snapshot.accounts.is_empty())
             && snapshot.sync_status.mass_delete_gates.is_empty()
             && matches!(self.audit_mode, AuditMode::None | AuditMode::Idle { .. })
         {
             self.active_view = NavView::Overview;
+            if self.files_view.selected_account_id.is_some() {
+                self.files_view = FilesViewState::new();
+                self.sync_view = SyncViewState::new();
+            }
             self.render_welcome(ui, &snapshot);
             return;
         }

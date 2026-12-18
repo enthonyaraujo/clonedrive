@@ -19,7 +19,6 @@ use tokio::sync::mpsc;
 #[derive(Debug, Clone)]
 pub(crate) enum DaemonCommand {
     Refresh,
-    SetPaused(bool),
     ReloadConfig,
     StartLogin {
         auth_mode: String,
@@ -236,7 +235,8 @@ pub(crate) struct DaemonSnapshot {
     pub(crate) last_error: Option<String>,
     pub(crate) system_prefers_dark: bool,
     // Cloud File Manager state (Stage 03)
-    pub(crate) quota: Option<StorageQuotaDto>,
+    pub(crate) quota: Option<(String, Option<StorageQuotaDto>)>,
+    pub(crate) files_account: Option<String>,
     pub(crate) shared_drives: Vec<SharedDriveDto>,
     pub(crate) file_items: Vec<DriveNodeDto>,
     pub(crate) files_revision: u64,
@@ -261,6 +261,23 @@ pub(crate) struct DaemonSnapshot {
     // FUSE3 Virtual Drive state (Stage 07)
     pub(crate) fuse_mounts: Vec<FuseMountStatusDto>,
     pub(crate) fuse_feedback: Option<Result<String, String>>,
+}
+
+impl DaemonSnapshot {
+    fn select_files_account(&mut self, account: &str) {
+        if self.files_account.as_deref() == Some(account) {
+            return;
+        }
+        self.files_account = Some(account.to_owned());
+        self.file_items.clear();
+        self.shared_drives.clear();
+        self.selected_permissions.clear();
+        self.selected_revisions.clear();
+        self.files_feedback = None;
+        self.inspector_file_id = None;
+        self.pending_abuse_consent = None;
+        self.pending_browser_fallback = None;
+    }
 }
 
 /// Handle held by the `eframe::App` to inspect daemon snapshots and send commands.
@@ -555,15 +572,6 @@ async fn handle_command(
         DaemonCommand::Refresh => {
             refresh_from_daemon(proxy, transfers, sync, offline, fuse, snapshot, ctx).await;
         }
-        DaemonCommand::SetPaused(paused) => match proxy.set_paused(paused).await {
-            Ok(_) => {
-                refresh_from_daemon(proxy, transfers, sync, offline, fuse, snapshot, ctx).await;
-            }
-            Err(err) => update_snapshot(snapshot, ctx, |s| {
-                s.connected = false;
-                s.last_error = Some(err.to_string());
-            }),
-        },
         DaemonCommand::ReloadConfig => match proxy.reload_config().await {
             Ok(_) => {
                 refresh_from_daemon(proxy, transfers, sync, offline, fuse, snapshot, ctx).await;
@@ -994,7 +1002,11 @@ async fn handle_command(
         file_cmd => {
             let Some(fp) = files else {
                 update_snapshot(snapshot, ctx, |s| {
-                    s.files_feedback = Some(Err("Files1 D-Bus proxy unavailable".to_owned()));
+                    if let DaemonCommand::LoadQuota { account_id, .. } = file_cmd {
+                        s.quota = Some((account_id, None));
+                    } else {
+                        s.files_feedback = Some(Err("Files1 D-Bus proxy unavailable".to_owned()));
+                    }
                 });
                 return;
             };
@@ -1014,21 +1026,22 @@ async fn handle_file_command(
         DaemonCommand::LoadQuota {
             account_id,
             refresh,
-        } => match files.get_quota(&account_id, refresh).await {
-            Ok(quota) => update_snapshot(snapshot, ctx, |s| s.quota = Some(quota)),
-            Err(err) => update_snapshot(snapshot, ctx, |s| {
-                s.files_feedback = Some(Err(err.to_string()));
-            }),
-        },
+        } => {
+            let quota = files.get_quota(&account_id, refresh).await.ok();
+            update_snapshot(snapshot, ctx, |s| s.quota = Some((account_id, quota)));
+        }
         DaemonCommand::LoadSharedDrives {
             account_id,
             refresh,
-        } => match files.list_shared_drives(&account_id, refresh).await {
-            Ok(drives) => update_snapshot(snapshot, ctx, |s| s.shared_drives = drives),
-            Err(err) => update_snapshot(snapshot, ctx, |s| {
-                s.files_feedback = Some(Err(err.to_string()));
-            }),
-        },
+        } => {
+            update_snapshot(snapshot, ctx, |s| s.select_files_account(&account_id));
+            match files.list_shared_drives(&account_id, refresh).await {
+                Ok(drives) => update_snapshot(snapshot, ctx, |s| s.shared_drives = drives),
+                Err(err) => update_snapshot(snapshot, ctx, |s| {
+                    s.files_feedback = Some(Err(err.to_string()));
+                }),
+            }
+        }
         DaemonCommand::LoadFolder {
             account_id,
             drive_id,
@@ -1544,4 +1557,28 @@ async fn read_portal_prefers_dark(connection: &zbus::Connection) -> Option<bool>
     }
 
     None
+}
+
+#[cfg(test)]
+mod account_tests {
+    use super::*;
+
+    #[test]
+    fn switching_accounts_clears_private_file_state_and_pending_prompts() {
+        let mut snapshot = DaemonSnapshot {
+            files_account: Some("first".to_owned()),
+            inspector_file_id: Some("selected".to_owned()),
+            pending_abuse_consent: Some(("id".to_owned(), "destination".to_owned())),
+            pending_browser_fallback: Some(("id".to_owned(), "url".to_owned())),
+            files_feedback: Some(Ok("previous account".to_owned())),
+            ..Default::default()
+        };
+        snapshot.select_files_account("first");
+        assert!(snapshot.inspector_file_id.is_some());
+        snapshot.select_files_account("second");
+        assert!(snapshot.inspector_file_id.is_none());
+        assert!(snapshot.pending_browser_fallback.is_none());
+        assert!(snapshot.pending_abuse_consent.is_none());
+        assert!(snapshot.files_feedback.is_none());
+    }
 }

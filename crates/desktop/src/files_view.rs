@@ -115,6 +115,7 @@ pub(crate) struct FilesViewState {
     pub(crate) new_perm_target: String,
     pub(crate) new_perm_expansive: bool,
     last_loaded_key: Option<String>,
+    quota_requested: Option<String>,
     /// Optional synthetic dataset strictly for `--audit-files-10k` (`TS-02`/`TS-04`) benchmarking.
     pub(crate) bench_items: Option<Arc<Vec<DriveNodeDto>>>,
     cached_key: Option<(u64, usize, String, SortColumn, bool)>,
@@ -143,6 +144,7 @@ impl FilesViewState {
             new_perm_target: String::new(),
             new_perm_expansive: false,
             last_loaded_key: None,
+            quota_requested: None,
             bench_items: None,
             cached_key: None,
             cached_visible_indices: Arc::new(Vec::new()),
@@ -161,6 +163,9 @@ impl FilesViewState {
             && snapshot.accounts.iter().any(|a| &a.account_id == current)
         {
             return Some(current.clone());
+        }
+        if self.selected_account_id.is_some() {
+            *self = Self::new();
         }
         let first = snapshot.accounts.first().map(|a| a.account_id.clone());
         self.selected_account_id.clone_from(&first);
@@ -224,51 +229,47 @@ pub(crate) fn render_quota_card(
 ) {
     surface_card(ui, palette, |ui| {
         ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
+        let Some(account_id) = state.ensure_active_account(snapshot) else {
+            ui.label(t(lang, TextKey::QuotaNoAccount));
+            return;
+        };
+        let result = snapshot.quota.as_ref().filter(|(id, _)| *id == account_id);
+        let mut refresh = false;
+        ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new(t(lang, TextKey::QuotaCardTitle))
-                    .size(15.5)
-                    .strong()
-                    .color(palette.text_primary),
+                    .size(16.0)
+                    .strong(),
             );
-            if let Some(account_id) = state.ensure_active_account(snapshot) {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(t(lang, TextKey::ActionRefresh)).clicked() {
-                        bridge.send(DaemonCommand::LoadQuota {
-                            account_id,
-                            refresh: true,
-                        });
-                    }
-                });
-            }
+            refresh = ui
+                .add_enabled(
+                    result.is_some(),
+                    egui::Button::new(t(lang, TextKey::ActionRefresh)),
+                )
+                .clicked();
         });
-        ui.add_space(Spacing::SM);
-
-        if snapshot.accounts.is_empty() {
-            ui.label(
-                RichText::new(t(lang, TextKey::QuotaNoAccount))
-                    .size(13.0)
-                    .color(palette.text_secondary),
-            );
-            return;
-        }
-
-        if let Some(ref quota) = snapshot.quota {
-            render_quota_bar(ui, palette, lang, quota);
-        } else if let Some(account_id) = state.ensure_active_account(snapshot) {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("Quota not loaded yet.")
-                        .size(12.5)
-                        .color(palette.text_muted),
-                );
-                if ui.button(t(lang, TextKey::ActionRefresh)).clicked() {
-                    bridge.send(DaemonCommand::LoadQuota {
-                        account_id,
-                        refresh: true,
-                    });
-                }
+        if refresh || state.quota_requested.as_deref() != Some(&account_id) {
+            state.quota_requested = Some(account_id.clone());
+            bridge.send(DaemonCommand::LoadQuota {
+                account_id: account_id.clone(),
+                refresh,
             });
+        }
+        if let Some(account) = snapshot
+            .accounts
+            .iter()
+            .find(|a| a.account_id == account_id)
+        {
+            ui.label(RichText::new(&account.email).color(palette.text_secondary));
+        }
+        match result {
+            Some((_, Some(quota))) => render_quota_bar(ui, palette, lang, quota),
+            Some((_, None)) => {
+                ui.colored_label(palette.error.fg, t(lang, TextKey::QuotaError));
+            }
+            None => {
+                ui.label(t(lang, TextKey::QuotaLoading));
+            }
         }
     });
 }
@@ -294,12 +295,20 @@ fn render_quota_bar(ui: &mut Ui, palette: Palette, lang: Language, quota: &Stora
         )
     };
 
-    ui.add(egui::ProgressBar::new(frac).text(bar_text));
+    ui.label(bar_text);
+    if quota.has_limit && quota.limit_bytes > 0 {
+        ui.add(
+            egui::ProgressBar::new(frac)
+                .fill(palette.accent)
+                .desired_height(7.0),
+        );
+    }
     ui.add_space(Spacing::XS);
     ui.label(
         RichText::new(format!(
-            "Drive: {} · Trash: {}",
+            "Drive: {} · {}: {}",
             format_bytes(quota.usage_in_drive_bytes),
+            t(lang, TextKey::NavTrash),
             format_bytes(quota.usage_in_trash_bytes),
         ))
         .size(12.0)
@@ -323,6 +332,11 @@ pub(crate) fn render_files_view(
     let account_id = if bench_mode {
         "bench-account".to_owned()
     } else if let Some(id) = state.ensure_active_account(snapshot) {
+        if state.active_drive_id == "my_drive"
+            && let Some((_, name)) = state.breadcrumbs.first_mut()
+        {
+            t(lang, TextKey::FilesMyDriveRoot).clone_into(name);
+        }
         state.ensure_loaded(view, &id, bridge);
         id
     } else {
@@ -337,6 +351,18 @@ pub(crate) fn render_files_view(
         return;
     };
 
+    if !bench_mode && snapshot.files_account.as_deref() != Some(&account_id) {
+        if let Some(Err(message)) = &snapshot.files_feedback {
+            ui.colored_label(palette.error.fg, message);
+            if ui.button(t(lang, TextKey::ActionRefresh)).clicked() {
+                state.last_loaded_key = None;
+                state.ensure_loaded(view, &account_id, bridge);
+            }
+        } else {
+            ui.label(t(lang, TextKey::FilesLoading));
+        }
+        return;
+    }
     let bench_arc = state.bench_items.as_ref().map(Arc::clone);
     let source_items: &[DriveNodeDto] = bench_arc
         .as_deref()
@@ -425,7 +451,10 @@ pub(crate) fn render_files_view(
         ui.vertical(|ui| {
             ui.set_width(list_width);
             if snapshot.files_loading && !bench_mode {
-                status_badge(ui, t(lang, TextKey::BadgeSyncing), palette.syncing);
+                ui.label(t(lang, TextKey::FilesLoading));
+                if visible_indices.is_empty() {
+                    return;
+                }
                 ui.add_space(Spacing::SM);
             }
             if visible_indices.is_empty() {
@@ -533,13 +562,9 @@ fn render_toolbar(
                                 .selectable_label(acct.account_id == account_id, &acct.email)
                                 .clicked()
                             {
+                                *state = FilesViewState::new();
                                 state.selected_account_id = Some(acct.account_id.clone());
-                                "my_drive".clone_into(&mut state.active_drive_id);
-                                state.breadcrumbs = vec![(
-                                    "root".to_owned(),
-                                    t(lang, TextKey::FilesMyDriveRoot).to_owned(),
-                                )];
-                                state.trigger_load(view, &acct.account_id, false, bridge);
+                                state.ensure_loaded(view, &acct.account_id, bridge);
                             }
                         }
                     });
